@@ -3,7 +3,7 @@ node_modules/
 .pnpm-store/
 .nuxt/
 .output/
-dist/
+dist
 coverage/
 test-results/
 playwright-report/

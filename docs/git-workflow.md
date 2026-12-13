@@ -41,4 +41,4 @@ git switch -c feature/project-foundation
 
 ## 現在の準備状況
 
-`feature/development-workflow`で本運用文書、除外設定、PRテンプレートを整備。GitHubのbranch protectionやCIは未設定・未検証。この文書だけで強制されるものではない。品質コマンドを実装した段階で、PR上のCIを追加する。
+`feature/development-workflow`の運用文書・除外設定・PRテンプレートをコミット・push済み。続く`feature/project-foundation`に開発基盤とCI定義を追加。後者は前者のコミットを土台とする。GitHubのbranch protectionは未設定・未検証で、本書だけで強制されるものではない。push・PRで品質チェックを実行するが、自動マージ・デプロイはしない。

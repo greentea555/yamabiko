@@ -1,0 +1,293 @@
+@import 'tailwindcss';
+@import '@nuxt/ui';
+
+@theme {
+  --font-sans: 'Hiragino Kaku Gothic ProN', 'Yu Gothic', sans-serif;
+}
+
+:root {
+  color-scheme: light;
+  font-size: 18px;
+}
+body {
+  margin: 0;
+  color: #24372e;
+  background: #f5f7f4;
+}
+button,
+input,
+select {
+  font: inherit;
+}
+button,
+select,
+input[type='checkbox'] {
+  cursor: pointer;
+}
+button,
+select {
+  min-height: 44px;
+}
+:focus-visible {
+  outline: 3px solid #26805a;
+  outline-offset: 3px;
+}
+.site-header {
+  background: white;
+  border-bottom: 1px solid #dce3dc;
+  padding: 1rem max(5%, calc((100% - 1200px) / 2));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+}
+.brand-mark {
+  background: #275c44;
+  color: white;
+  border-radius: 12px;
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+}
+.brand strong {
+  display: block;
+  letter-spacing: 0.04em;
+  font-size: 1.3rem;
+}
+.brand span:not(.brand-mark) {
+  display: block;
+  font-size: 0.78rem;
+  color: #536459;
+}
+.main-content {
+  max-width: 1200px;
+  margin: auto;
+  padding: 1.5rem 5% 2rem;
+}
+.demo-banner {
+  background: #eaf2eb;
+  border: 1px solid #b9d2be;
+  border-radius: 12px;
+  padding: 1rem 1.2rem;
+  font-size: 0.9rem;
+}
+.demo-banner p {
+  margin: 0.4rem 0 0;
+  line-height: 1.7;
+}
+.page-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 2rem 0 1.5rem;
+}
+.eyebrow {
+  color: #426b52;
+  font-size: 0.75rem;
+  letter-spacing: 0.16em;
+  font-weight: 700;
+}
+h1 {
+  font-size: 1.8rem;
+  font-weight: 700;
+  margin: 0.3rem 0;
+}
+h2 {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+h3 {
+  font-weight: 700;
+  margin: 0.7rem 0 0.4rem;
+}
+.page-heading p:not(.eyebrow),
+.muted {
+  color: #59685f;
+  font-size: 0.88rem;
+}
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+.metric {
+  background: white;
+  border: 1px solid #dce3dc;
+  border-radius: 14px;
+  padding: 1.2rem;
+}
+.metric > span {
+  font-size: 0.9rem;
+}
+.metric strong {
+  display: block;
+  font-size: 2rem;
+  margin: 0.4rem 0;
+}
+.metric small {
+  font-size: 0.8rem;
+  font-weight: 400;
+  margin-left: 0.5rem;
+}
+.metric p {
+  font-size: 0.8rem;
+  color: #59685f;
+}
+.inbox {
+  background: white;
+  border: 1px solid #dce3dc;
+  border-radius: 14px;
+}
+.section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.2rem;
+}
+.filters {
+  display: flex;
+  align-items: end;
+  gap: 1rem;
+  padding: 0 1.2rem 1.2rem;
+  flex-wrap: wrap;
+}
+.filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+.search-field {
+  flex: 1;
+  min-width: 220px;
+}
+.filters select {
+  border: 1px solid #c2cec5;
+  padding: 0.6rem;
+  border-radius: 6px;
+  background: white;
+}
+.filters .checkbox-field {
+  flex-direction: row;
+  align-items: center;
+  min-height: 44px;
+}
+.checkbox-field input {
+  width: 20px;
+  height: 20px;
+  accent-color: #275c44;
+}
+.inquiry-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.inquiry-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.3rem;
+  border-top: 1px solid #e3e8e3;
+}
+.card-content {
+  min-width: 0;
+}
+.card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+.card-meta time {
+  color: #59685f;
+  font-size: 0.8rem;
+}
+.card-content p {
+  color: #536459;
+  font-size: 0.9rem;
+  line-height: 1.8;
+}
+.sender {
+  display: block;
+  color: #59685f;
+  font-size: 0.8rem;
+  margin-top: 0.5rem;
+  overflow-wrap: anywhere;
+}
+.empty-state {
+  border-top: 1px solid #e3e8e3;
+  padding: 2rem 1rem;
+  text-align: center;
+}
+.empty-state p {
+  margin-bottom: 1rem;
+}
+.detail-content {
+  overflow-wrap: anywhere;
+  line-height: 1.8;
+}
+.review-notice {
+  padding: 1rem;
+  background: #fff4dc;
+  border-radius: 8px;
+  margin-top: 1rem;
+}
+.mail-body {
+  white-space: pre-wrap;
+  margin: 0.5rem 0 1.5rem;
+}
+.page-footer {
+  text-align: center;
+  color: #59685f;
+  font-size: 0.8rem;
+  padding-top: 2rem;
+}
+@media (max-width: 640px) {
+  .main-content {
+    padding: 1rem;
+  }
+  .page-heading {
+    display: block;
+  }
+  .page-heading > span {
+    display: block;
+    margin-top: 0.7rem;
+  }
+  .metrics {
+    gap: 0.5rem;
+  }
+  .metric {
+    padding: 0.7rem;
+  }
+  .metric > span,
+  .metric p {
+    font-size: 0.72rem;
+  }
+  .metric strong {
+    font-size: 1.6rem;
+  }
+  .filters {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+  .search-field {
+    min-width: 0;
+  }
+  .inquiry-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .inquiry-card > button {
+    justify-content: center;
+  }
+}

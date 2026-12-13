@@ -1,6 +1,6 @@
 # コーディング規約
 
-この文書は実装開始後の規約。記載するパッケージ・コマンドは実装予定で、現時点でインストール・実行済みではない。
+この文書は開発規約。現在のバージョン・実行可能なコマンド・未実装範囲は[ローカル開発](local-development.md)を参照する。
 
 ## 1. 構成と責務
 
@@ -81,13 +81,13 @@ pnpmのみをパッケージ管理に使い、lockfileをコミットする。No
 
 ## 8. 実装時に用意する品質コマンド
 
-| コマンド契約（未作成） | 目的 |
+| コマンド | 目的 |
 |---|---|
 | `pnpm lint` / `pnpm format:check` | lint・整形確認 |
 | `pnpm typecheck` | web / gas / domainの型検査 |
 | `pnpm test` | モックによる業務テスト |
-| `pnpm test:rules` | Firestore Emulatorで認可・原子的更新テスト |
+| `pnpm test:rules`（次段階で作成） | Firestore Emulatorで認可・原子的更新テスト |
 | `pnpm test:e2e` | モック環境の主要画面操作 |
 | `pnpm build` | 静的web出力とGASバンドル |
 
-基盤構築時にこれらの実際のpackage scriptを定義してREADMEに起動手順を記載する。現時点で実行できると案内しない。
+基盤で実装済みのコマンドはpackage.jsonとREADMEに記載する。未作成のRules試験や本番接続試験を実行済みと案内しない。

@@ -1,0 +1,96 @@
+# データ・処理設計
+
+## 1. 基本方針
+
+日時保存はUTCのFirestore Timestamp、日・月の予算キーは明示的にAsia/Tokyoから算出する。`schemaVersion`を持ち、業務更新対象には`version`、`updatedAt`、`lastAuditId`を付ける。メールIDはGmail内部messageIdとRFC Message-IDを別フィールドにする。
+
+Firestoreに本文配列を無制限に積まず、メッセージを分離する。本文・要約・長い理由の不要なインデックスを無効化する。ドメイン層はFirestore TimestampやGAS型に依存せず、アダプターで変換する。
+
+## 2. 主なコレクション
+
+| パス | 項目 | 所有する処理 |
+|---|---|---|
+| `access/{verifiedEmail}` | role、active、boundUid、displayName、version、lastAuditId | 管理者。初回本人紐付けだけ限定許可 |
+| `directory/{uid}` | displayName、active | 利用者管理と原子的に同期。個人メールは非公開 |
+| `adminControl/current` | activeAdminCount、version | 管理者変更時の整合性維持 |
+| `inquiries/{threadId}` | senderEmail、senderName、subject、category、aiCategory、summary、status、assigneeUid、firstReceivedAt、lastInboundAt、lastOutboundAt、firstResponseAt、needsReview、needsReviewSince、reviewReasons、autoReplyState、pendingSendId、version | GAS。担当者の更新可能項目を限定 |
+| `messages/{messageId}` | inquiryId、direction、internalDate、textBody、必要ヘッダー、aiResult、excludedReason、outboxId、templateVersion、processingState | GAS |
+| `inquiries/{id}/notes/{uuid}` | authorUid、text、createdAt | 担当者は追加のみ、訂正は追記 |
+| `drafts/{uid_inquiryId}` | ownerUid、inquiryId、body、baseVersion、updatedAt | 本人 |
+| `leases/{inquiryId}` | ownerUid、expiresAt、baseVersion | 担当者の期限付き編集表示 |
+| `outbox/{requestId}` | inquiryId、kind、actorUid、actorEmail、body、baseVersion、replyToMessageId、state、attemptId、rfcMessageId、gmailMessageId、createdAt、errorCode | 担当者は手動依頼作成だけ、GASが処理 |
+| `aiJobs/{jobId}` | mode、inquiryId、actorUid、draft、baseVersion、state、result、attemptCount、nextAttemptAt | 担当者が文案・校正依頼、GASが結果 |
+| `templates/{templateId}` | title、body、category、version、approvedForAutoReply、updatedBy、updatedAt | 管理者 |
+| `settings/public` | organizationName、email、websiteUrl、signature、timezone | 管理者 |
+| `settings/automation` | autoReplyEnabled、autoCategories、minConfidence、senderCooldownHours、activationAt、modelId、location、reportSchedule、retentionDays、limits | 管理者 |
+| `settings/notifications` | recipients、conditions | 管理者のみ閲覧・更新 |
+| `workerState/sync` | historyId、pageCursor、lastCompleteSyncAt、workerHeartbeatAt、phase | GAS |
+| `processingControl/inbound` | state、reason、pauseEventId、version、dayKey、limitSnapshot、pausedAt、resumeAt、autoReplySuppressedUntil | GASのみ書込 |
+| `dailyUsage/{YYYY-MM-DD}` | inboundReserved、aiAttempts、outboundRecipientsReserved、discoveryCandidates、historyEvents | GASのみ書込 |
+| `inboundReservations/{messageId}` | dayKey、reservedAt、sourceReceivedAt、threadId、state、suppressAutoReply、attemptCount、nextAttemptAt | GASのみ書込 |
+| `aiUsage/{YYYY-MM}` | reservedCost、settledCost、priceVersion、currencyAssumption | GASのみ書込 |
+| `aiAttempts/{attemptId}` | jobId、dayKey、monthKey、reservedCost、usage、state | GASのみ書込 |
+| `controlRequests/{uuid}` | actorUid、action、pauseEventId、expectedVersion、resumeMode、reason、state、createdAt | 管理者が作成、GASが反映 |
+| `pauseEvents/{uuid}` | reason、dayKey、limit、count、firstDeferredId、startedAt、resolvedAt、resumeMode | GAS |
+| `coverageGaps/{uuid}` | startAt、endAt、reason、recoveryState、resolvedAt | GAS。未取り込み範囲と対象外区間 |
+| `senderLimits/{senderHash}` | lastAutoSentAt、reservedRequestId、windowCount | GAS |
+| `auditEvents/{uuid}` | actor、action、target、before/afterの必要差分、at、requestId、targetVersion | 検証済み作成のみ。更新・削除不可 |
+| `reports/{YYYY-MM}` | range、metrics、previousMetrics、trend12Months、analysis、coverage、activeRevision、generatedAt、mailState | GAS |
+| `reports/{month}/revisions/{revision}` | 確定数値・生成条件・改訂理由 | GAS。過去版を上書きしない |
+| `reports/{month}/items/{inquiryId_revision}` | 受付日、氏名、カテゴリ、要約、担当、月末状態、リンク | GAS |
+| `notificationJobs/{dedupeKey}` | kind、pauseEventIdまたはinquiryId、recipient参照、state、attemptId、sentAt | GAS |
+
+`dailyUsage`はクライアントに書かせない。画面には件数・停止理由・稼働状態を絞った読取ビューを公開する。通知宛先や内部制御情報を一般利用者に公開しない。
+
+## 3. 状態を分離する
+
+| 項目 | 値 |
+|---|---|
+| 問い合わせstatus | NEW、AUTO_REPLIED、IN_PROGRESS、WAITING、DONE、NO_ACTION |
+| reviewReasons例 | LOW_CONFIDENCE、AMBIGUOUS_CONTENT、MISSING_CONTEXT、AI_ERROR、INVALID_AI_OUTPUT、UNSAFE_RECIPIENT、TEMPLATE_NOT_READY、AI_BUDGET、BACKLOG_IMPORT |
+| 受信予約state | RESERVED、PROCESSING、COMPLETED、EXCLUDED、REVIEW_REQUIRED |
+| 自動返信状態 | NOT_REQUESTED、QUEUED、HELD、SENT、FAILED、UNKNOWN、DRY_RUN、CANCELLED |
+| 送信依頼state | QUEUED、HELD、SENDING、SENT、FAILED、UNKNOWN、DRY_RUN、CANCELLED |
+| AIジョブstate | QUEUED、RUNNING、SUCCEEDED、FAILED、BUDGET_BLOCKED、CANCELLED |
+| 制御依頼state | REQUESTED、APPLIED、REJECTED |
+
+受信予約のCOMPLETEDは「処理が記録された」であり、自動返信成功を意味しない。DRY_RUNは実際のSENTへ後から自動変換しない。AIのUNKNOWNカテゴリと、送信のUNKNOWN状態はUI文言も区別する。
+
+相手からの追加返信は問い合わせをNEW・needsReview=trueへ戻す。担当者は維持し、自動返信済みの事実を消さない。内部メモだけの更新でneedsReviewSinceをリセットしない。
+
+## 4. 冪等性・同期
+
+- `messages/{messageId}`と`inboundReservations/{messageId}`で受信と予約を一意化する。
+- Gmail historyを通常経路とし、ページ全体を安全に処理してからチェックポイントを進める。途中終了時は同じページを再処理しても予約・本文・送信が重複しない。
+- history失効時の再走査にも探索上限を適用する。未完了の範囲を捨てて最新時刻へ進めない。対象外区間への切替は管理者の明示操作のみ。
+- 自動返信requestIdはthreadIdから決定し、テンプレート変更で別IDを作らない。
+- 手動返信requestIdはプレビュー確認時に一度生成し、通信再試行時は同じIDを再利用する。
+- 月次生成は月単位、配信は月・版・受信者単位、停止通知は停止イベント・受信者単位で一意化する。
+
+## 5. 送信と復旧
+
+Firestoreトランザクションで送信予約と宛先数予算を確保する。権限、最新version、Gmail最新状態、送信元、宛先、本文、停止・DRY_RUNを確認してからGmail APIを呼ぶ。手動の送信依頼にto/cc/bcc/fromを許可しない。通知・月次の宛先は別の管理者設定から解決する。
+
+同じ問い合わせの送信は`pendingSendId`とversionで直列化する。編集leaseは他の編集者の表示用であり、送信排他の唯一の根拠にしない。lease失効だけで結果不明メールを再送しない。
+
+送信前にattemptId、確定本文、照合用RFC Message-IDを保存し、Gmail APIの返したmessageIdを確定保存する。RFC Message-IDは照合材料でありGmailの重複送信防止キーではない。
+
+| 障害 | 処理 |
+|---|---|
+| 外部送信前の入力・権限不備 | HELDまたはCANCELLED、理由を表示 |
+| 送信されていないことが確定した失敗 | FAILED。担当者が確認して上限付きで再試行 |
+| タイムアウト・応答欠落・実行終了 | UNKNOWN。自動再送しない |
+| Gmail成功後のDB更新失敗 | Sentとthreadを照合し、見つかればSENTを復元 |
+| Sentに見つからず証拠不足 | UNKNOWN維持。不在だけで未送信と断定しない |
+
+Gmail送信とDB更新は原子的にできないためexactly-onceを保証しない。復旧は二重送信回避を優先する。手動再試行でも元のattemptとの関連を残す。
+
+## 6. インデックス・サイズ・保存
+
+初期のクエリ候補は`inquiries(firstReceivedAt)`、`inquiries(status, needsReviewSince)`、`messages(inquiryId, internalDate)`、`messages(direction, internalDate)`、`outbox(state, createdAt)`、`aiJobs(state, nextAttemptAt)`。クエリを確定した時点でindexesをコード管理する。
+
+本文上限は100KiBのUTF-8 byte数を仮値とする。切り詰めた本文はフラグを付け、自動返信せず確認待ち。要約の100文字はUnicodeコードポイントで数える。レポート明細を親ドキュメントに全件配列として格納しない。
+
+保存期限は[設定表](operations.md)を参照。削除後の再取り込みを防ぐmessageIdと送信済み印の最小tombstoneは、Gmailの同期・再走査対象として残る間は保持する。メール本文・氏名・宛先をtombstoneに含めない。監査の期限削除は信頼されたGASの保守処理だけが実行し、通常のアプリ権限には与えない。
+
+期限削除・改訂・欠測解消は小分け処理する。既存の未処理予約を削除しない。個人情報の削除対象には下書き・AIジョブ・月次明細も含める。Gmail原本・受信者に配信済みのレポートは別の保存先として運用手順に明記する。

@@ -16,10 +16,17 @@
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "emulators": "firebase emulators:start --project demo-yamabiko --only auth,firestore",
+    "test:rules": "firebase emulators:exec --project demo-yamabiko --only auth,firestore \"vitest run --config vitest.firebase.config.ts\"",
+    "test:auth-e2e": "firebase emulators:exec --project demo-yamabiko --only auth,firestore \"playwright test --config playwright.auth.config.ts\"",
     "build": "pnpm --filter @yamabiko/web build && pnpm --filter @yamabiko/gas build",
-    "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build"
+    "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test && pnpm build",
+    "seed:emulator": "node scripts/seed-emulator.mjs"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
+    "firebase": "13.5.0",
+    "firebase-tools": "15.39.0",
     "@playwright/test": "1.66.0",
     "@types/node": "26.6.12",
     "eslint": "10.13.0",

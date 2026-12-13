@@ -11,6 +11,7 @@
     "preview": "nuxt preview"
   },
   "dependencies": {
+    "firebase": "13.5.0",
     "@nuxt/ui": "4.13.2",
     "@yamabiko/domain": "workspace:*",
     "@yamabiko/test-fixtures": "workspace:*",

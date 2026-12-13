@@ -8,6 +8,7 @@
 apps/web/                 Nuxt 4 SPA・画面・Firebaseクライアント
 apps/gas/                 トリガー・Gmail/Firestore/Geminiアダプター
 packages/domain/          業務ルール・状態遷移・共有スキーマ・集計
+packages/firestore/       受信枠の永続化・RESTトランザクション（ワーカー用）
 packages/test-fixtures/   架空のメール・障害シナリオ・fake clock
 firebase/                Rules・indexes・Hosting設定
 docs/                    仕様・設計・運用
@@ -86,7 +87,7 @@ pnpmのみをパッケージ管理に使い、lockfileをコミットする。No
 | `pnpm lint` / `pnpm format:check` | lint・整形確認 |
 | `pnpm typecheck` | web / gas / domainの型検査 |
 | `pnpm test` | モックによる業務テスト |
-| `pnpm test:rules`（次段階で作成） | Firestore Emulatorで認可・原子的更新テスト |
+| `pnpm test:rules` | Firestore Emulatorで認可・原子的更新テスト |
 | `pnpm test:e2e` | モック環境の主要画面操作 |
 | `pnpm build` | 静的web出力とGASバンドル |
 

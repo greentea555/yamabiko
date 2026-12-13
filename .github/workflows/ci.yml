@@ -1,4 +1,4 @@
-name: Foundation checks
+name: Yamabiko checks
 
 on:
   push:
@@ -15,7 +15,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -27,6 +27,12 @@ jobs:
       - name: Install pinned package manager
         run: npm install --global pnpm@11.15.1
       - run: pnpm install --frozen-lockfile
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
       - run: pnpm check
+      - run: pnpm test:rules
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
+      - run: pnpm test:auth-e2e

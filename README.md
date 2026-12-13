@@ -2,9 +2,9 @@
 
 山岳会の問い合わせを、受付から返信、月次報告まで広報担当者が一緒に管理するためのシステムです。山で声をかけると、やまびこが返ってくる。会に興味を持ってくれた人にも、きちんと返事が届くようにという思いを込めた名前です。
 
-> **開発状況　ローカル開発基盤・モック画面を実装**
+> **開発状況　認証・Firestore受信枠の基盤を実装**
 >
-> 検索・絞り込み・詳細表示を架空データで試せます。Google接続、メールの取得・送信、定期実行は未実装です。現在の実装仕様は[docsの一覧](docs/README.md)を参照してください。
+> デモ画面に加え、Googleログイン・アクセス制御・1日30通の原子的予約と停止/再開をEmulatorで検証しています。本番Google接続、メールの取得・送信、定期ワーカーへの接続は未実装です。現在の実装仕様は[docsの一覧](docs/README.md)を参照してください。
 
 ## ローカルで動かす
 
@@ -156,3 +156,5 @@ Geminiからは分類、100文字以内の要約、氏名、確認が必要か�
 - [GmailMessageの返信処理](https://developers.google.com/apps-script/reference/gmail/gmail-message)
 - [GASの利用上限](https://developers.google.com/apps-script/guides/services/quotas)
 - [Google CloudのGemini料金](https://cloud.google.com/model-garden/pricing?hl=ja)
+
+認証・Firestore管理画面は`/workspace`です。既定では接続無効。Emulatorでの起動と実装済み/未実装の範囲は[ローカル開発手順](docs/local-development.md)を参照してください。

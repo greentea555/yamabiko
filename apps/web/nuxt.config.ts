@@ -1,5 +1,13 @@
 export default defineNuxtConfig({
   ssr: false,
+  runtimeConfig: {
+    public: {
+      firebaseMode: 'mock',
+      firebaseApiKey: '',
+      firebaseAuthDomain: '',
+      firebaseProjectId: '',
+    },
+  },
   compatibilityDate: '2026-12-13',
   devtools: { enabled: false },
   modules: ['@nuxt/ui'],

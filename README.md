@@ -2,8 +2,20 @@
 
 山岳会の問い合わせを、受付から返信、月次報告まで広報担当者が一緒に管理するためのシステムです。山で声をかけると、やまびこが返ってくる。会に興味を持ってくれた人にも、きちんと返事が届くようにという思いを込めた名前です。
 
-> **開発状況　実装仕様・開発規約を整備済み**  
-> アプリケーションは未実装で、メールの取得・送信や定期実行は始まっていません。現在の実装仕様は[docsの一覧](docs/README.md)を参照してください。
+> **開発状況　認証・Firestore受信枠の基盤を実装**
+>
+> デモ画面に加え、Googleログイン・アクセス制御・1日30通の原子的予約と停止/再開をEmulatorで検証しています。GASの読み取り専用受信ワーカーと初回設定関数を追加しました。実アカウントPoCは未実施、AI・メール送信は未実装です。現在の実装仕様は[docsの一覧](docs/README.md)を参照してください。
+
+## ローカルで動かす
+
+Node.js 26.15.0 / pnpm 11.15.1を使用します。miseを使う場合：
+
+```sh
+mise exec -- pnpm install --frozen-lockfile
+mise exec -- pnpm dev
+```
+
+`http://127.0.0.1:3000`でモック画面を開けます。認証情報や実メールは不要です。検証は`mise exec -- pnpm check`、ブラウザ試験は`mise exec -- pnpm test:e2e`で実行します。初回のChromium導入などは[ローカル開発手順](docs/local-development.md)を参照してください。
 
 ## 実装仕様と開発の入口
 
@@ -12,6 +24,7 @@
 - [機能仕様](docs/specification.md)・[構成](docs/architecture.md)・[データ設計](docs/data-model.md)。
 - [コーディング規約](docs/coding-standards.md)・[テスト基準](docs/testing.md)・[運用](docs/operations.md)・[実装計画](docs/implementation-plan.md)。
 - エージェント向け：[AGENTS.md](AGENTS.md)、[開発スキル](skills/yamabiko-development/SKILL.md)。
+- [Git・GitHub運用](docs/git-workflow.md)：`yamabiko`を公開リポジトリとして管理し、機能ごとのfeatureブランチで開発します。
 
 初期構成はFirebaseと有料AIを1プロジェクトにまとめる案です。FirebaseはBlazeの無料枠を利用します。1日30通の上限に加え、AI回数・費用・探索にも上限を設けます。詳しい[費用試算](docs/references-and-cost.md)を参照してください。
 
@@ -143,3 +156,7 @@ Geminiからは分類、100文字以内の要約、氏名、確認が必要か�
 - [GmailMessageの返信処理](https://developers.google.com/apps-script/reference/gmail/gmail-message)
 - [GASの利用上限](https://developers.google.com/apps-script/guides/services/quotas)
 - [Google CloudのGemini料金](https://cloud.google.com/model-garden/pricing?hl=ja)
+
+認証・Firestore管理画面は`/workspace`です。既定では接続無効。Emulatorでの起動と実装済み/未実装の範囲は[ローカル開発手順](docs/local-development.md)を参照してください。
+
+Firebase・Google Cloud・GASを初めて準備する方は、[初回セットアップマニュアル](docs/setup-guide.md)の1〜6章から進めてください。接続試験・初期管理者登録・Hosting配置・停止方法も同じ文書にまとめています。

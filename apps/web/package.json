@@ -1,0 +1,25 @@
+{
+  "name": "@yamabiko/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nuxt dev --host 127.0.0.1",
+    "prepare": "nuxt prepare",
+    "typecheck": "nuxt typecheck",
+    "build": "nuxt generate",
+    "preview": "nuxt preview"
+  },
+  "dependencies": {
+    "firebase": "13.5.0",
+    "@nuxt/ui": "4.13.2",
+    "@yamabiko/domain": "workspace:*",
+    "@yamabiko/test-fixtures": "workspace:*",
+    "nuxt": "4.7.1",
+    "tailwindcss": "4.3.5",
+    "vue": "3.5.47"
+  },
+  "devDependencies": {
+    "vue-tsc": "3.4.1"
+  }
+}

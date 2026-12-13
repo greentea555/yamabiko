@@ -1,0 +1,12 @@
+packages:
+  - apps/*
+  - packages/*
+
+allowBuilds:
+  '@firebase/util': false
+  esbuild: true
+  protobufjs: false
+  re2: false
+  vue-demi: true
+
+storeDir: .pnpm-store

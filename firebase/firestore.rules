@@ -1,0 +1,85 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function googleUser() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    function grantPath() {
+      return /databases/$(database)/documents/access/$(request.auth.token.email);
+    }
+    function allowed() {
+      return googleUser() && exists(grantPath())
+        && get(grantPath()).data.active == true
+        && get(grantPath()).data.boundUid == request.auth.uid
+        && get(grantPath()).data.role in ['ADMIN', 'OPERATOR', 'VIEWER'];
+    }
+    function admin() {
+      return allowed() && get(grantPath()).data.role == 'ADMIN';
+    }
+    function validBinding(email, before, after) {
+      return googleUser() && request.auth.token.email == email
+        && before.active == true && before.boundUid == null
+        && before.role in ['ADMIN', 'OPERATOR', 'VIEWER']
+        && after.diff(before).affectedKeys().hasOnly(['boundUid', 'version', 'updatedAt', 'lastAuditId'])
+        && after.boundUid == request.auth.uid
+        && after.version == before.version + 1
+        && after.updatedAt == request.time
+        && after.lastAuditId is string && after.lastAuditId.size() > 0;
+    }
+    function bindingAudit(email, before, after) {
+      let p = /databases/$(database)/documents/auditEvents/$(after.lastAuditId);
+      let event = getAfter(p).data;
+      return !exists(p)
+        && event.keys().hasOnly(['action', 'actorUid', 'target', 'beforeVersion', 'afterVersion', 'at'])
+        && event.action == 'BIND_ACCESS' && event.actorUid == request.auth.uid
+        && event.target == 'access/' + email
+        && event.beforeVersion == before.version && event.afterVersion == after.version
+        && event.at == request.time;
+    }
+    match /access/{email} {
+      // 利用不可の理由表示と初回UID紐付けのため、本人文書だけは失効後も取得可。
+      allow get: if googleUser() && (request.auth.token.email == email || admin());
+      allow list: if admin();
+      allow update: if validBinding(email, resource.data, request.resource.data)
+        && bindingAudit(email, resource.data, request.resource.data);
+      // 管理者による追加・削除・ロール変更はユーザー管理実装まで公開しない。
+      allow create, delete: if false;
+    }
+    match /auditEvents/{id} {
+      allow read: if admin();
+      allow create: if googleUser()
+        && exists(grantPath()) && existsAfter(grantPath())
+        && validBinding(request.auth.token.email, get(grantPath()).data, getAfter(grantPath()).data)
+        && getAfter(grantPath()).data.lastAuditId == id
+        && bindingAudit(request.auth.token.email, get(grantPath()).data, getAfter(grantPath()).data);
+      allow update, delete: if false;
+    }
+    match /inquiries/{id} { allow read: if allowed(); }
+    match /messages/{id} { allow read: if allowed(); }
+    match /directory/{id} { allow read: if allowed(); }
+    match /reports/{id}/{document=**} { allow read: if allowed(); }
+    match /settings/public { allow read: if allowed(); }
+    match /systemStatus/inbound { allow read: if allowed(); }
+    match /controlRequests/{id} {
+      allow read: if admin();
+      allow create: if admin()
+        && request.resource.data.keys().hasOnly(['actorUid', 'actorEmail', 'action', 'pauseEventId', 'expectedVersion', 'resumeMode', 'reason', 'state', 'createdAt'])
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorEmail == request.auth.token.email
+        && request.resource.data.action == 'RESUME'
+        && request.resource.data.resumeMode in ['BACKLOG', 'SKIP']
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() >= 1 && request.resource.data.reason.size() <= 500
+        && request.resource.data.state == 'REQUESTED'
+        && request.resource.data.createdAt == request.time
+        && get(/databases/$(database)/documents/processingControl/inbound).data.state == 'PAUSED'
+        && request.resource.data.pauseEventId == get(/databases/$(database)/documents/processingControl/inbound).data.pauseEventId
+        && request.resource.data.expectedVersion == get(/databases/$(database)/documents/processingControl/inbound).data.version;
+      allow update, delete: if false;
+    }
+    // カウンタ・予約・送信・設定の書込は信頼されたワーカーのみ（IAM経路）。
+    match /{document=**} { allow read, write: if false; }
+  }
+}

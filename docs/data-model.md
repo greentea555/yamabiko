@@ -94,3 +94,36 @@ Gmail送信とDB更新は原子的にできないためexactly-onceを保証し�
 保存期限は[設定表](operations.md)を参照。削除後の再取り込みを防ぐmessageIdと送信済み印の最小tombstoneは、Gmailの同期・再走査対象として残る間は保持する。メール本文・氏名・宛先をtombstoneに含めない。監査の期限削除は信頼されたGASの保守処理だけが実行し、通常のアプリ権限には与えない。
 
 期限削除・改訂・欠測解消は小分け処理する。既存の未処理予約を削除しない。個人情報の削除対象には下書き・AIジョブ・月次明細も含める。Gmail原本・受信者に配信済みのレポートは別の保存先として運用手順に明記する。
+
+
+## 認証・受信枠の実装済みスキーマ（2026-12-13）
+
+以下は現段階の実装との対応。未実装の業務データを含む上記設計全体の完成を意味しない。
+
+| 文書 | 実装する主要フィールド |
+|---|---|
+| `access/{email}` | active, role, boundUid（初回null）, displayName, version。初回紐付け時にupdatedAt/lastAuditIdを追加 |
+| `settings/automation` | dailyInboundLimit（1〜100、初期30）, activationAt |
+| `processingControl/inbound` | state, dayKey, version, pauseEventId, reason, autoReplySuppressedUntil, skipBefore |
+| `dailyUsage/{JST日付}` | reservedCount。欠損を0扱いできるのは制御日より後の新しい日だけ |
+| `inboundReservations/{messageId}` | threadId, dayKey, reservedAt, sourceReceivedAt, state=RESERVED, suppressAutoReply |
+| `systemStatus/inbound` | 制御状態とreservedCount/dailyInboundLimit/updatedAtの閲覧用写し |
+| `controlRequests/{id}` | actorUid, actorEmail, action=RESUME, pauseEventId, expectedVersion, resumeMode=BACKLOG/SKIP, reason, state, createdAt。適用時にresult/processedAtを追加 |
+| `pauseEvents/{id}` | reason, startedAt, version。再開時にresumedAt/resumeMode等を追記 |
+| `coverageGaps/{id}` | startedAt, endedAt, mode。Gmail history基準は同期実装時に追加 |
+| `auditEvents/{id}` | UID紐付け、停止、再開の監査。対応更新と原子的に作成 |
+
+日時はFirestore Timestamp。ワーカーのRESTアダプター内ではDateへ変換する。再開で既存予約は消さず、外部処理直前の権限判定で停止前の予約にも自動返信抑止を適用する。SKIPの時刻フィルターは保存済み予約に適用せず、未予約候補だけを除外する。
+
+RESTは[batchGet](https://firebase.google.com/docs/firestore/reference/rest/v1/projects.databases.documents/batchGet)にtransactionを渡して読み、commitでまとめて確定する。競合は最大5回、コミット応答不明は盲目的に再実行せず呼出元へ失敗を返す。GAS UrlFetchAppへの接続と実環境のIAM検証は次段階。
+
+
+## 受信同期の実装（2026-12-13）
+
+- `workerState/sync`：historyId、pageToken、pending（ids/index/historyId/nextPageToken）、version、budgetDay。ページ取得後にpendingを保存し、各候補の保存後にindexを進める。ページ完了時だけ履歴チェックポイントを進める。
+- `discoveryUsage/{JST日付}`：pageAttempts（最大576）、historyEvents（最大2000、各回25を事前予約し成功時だけ実件数へ精算）、candidateAttempts（最大1000）。失敗時の履歴予約とAPI呼出し回数は返却しない。受信30通とは別の探索上限。
+- `inboundReservations/{messageId}`：bodyAttempts（最大2）、state、completedAtを追加。保存済みメッセージは本文取得せず次へ進む。
+- `messages/{messageId}`：inquiryId、direction、internalDate、subject、textBody、processingState、reviewReason、suppressAutoReply、schemaVersion。メールヘッダーの送信先解析、AI結果は次段階。
+- `inquiries/{threadId}`：追加受信でNEW・needsReviewへ戻し、担当者と既存自動返信状態を維持。現段階ではカテゴリUNKNOWNで作成し、AI未接続を明示する。
+
+本文の単一フィールドindexは無効にする。初期化関数はcreateOnlyのトランザクションで制御・枠・同期位置・初期管理者を作り、既存環境を0へ戻さない。

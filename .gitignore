@@ -1,0 +1,41 @@
+# Dependencies and generated output
+node_modules/
+.pnpm-store/
+.nuxt/
+.output/
+dist
+coverage/
+test-results/
+playwright-report/
+*.tsbuildinfo
+
+# Environment-specific settings (safe examples remain tracked)
+.env
+.env.*
+!.env.example
+!.env.*.example
+.clasp*.json
+!.clasp.example.json
+.clasprc.json
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+
+# Local credentials and private exports
+.aws/
+.gcloud/
+secrets/
+local-data/
+backups/
+*service-account*.json
+*serviceAccountKey*.json
+*firebase-adminsdk*.json
+*.pem
+*.key
+
+# Local tool and operating-system output
+.DS_Store
+*.log
+*.local
+.idea/

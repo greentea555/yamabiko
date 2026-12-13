@@ -1,6 +1,6 @@
 # コーディング規約
 
-この文書は実装開始後の規約。記載するパッケージ・コマンドは実装予定で、現時点でインストール・実行済みではない。
+この文書は開発規約。現在のバージョン・実行可能なコマンド・未実装範囲は[ローカル開発](local-development.md)を参照する。
 
 ## 1. 構成と責務
 
@@ -8,6 +8,7 @@
 apps/web/                 Nuxt 4 SPA・画面・Firebaseクライアント
 apps/gas/                 トリガー・Gmail/Firestore/Geminiアダプター
 packages/domain/          業務ルール・状態遷移・共有スキーマ・集計
+packages/firestore/       受信枠の永続化・RESTトランザクション（ワーカー用）
 packages/test-fixtures/   架空のメール・障害シナリオ・fake clock
 firebase/                Rules・indexes・Hosting設定
 docs/                    仕様・設計・運用
@@ -67,6 +68,8 @@ GAS実行時間を使い切る前に進捗を保存して終了する。ScriptLo
 
 ## 7. テスト・依存関係・Git
 
+プロジェクト名は`yamabiko`。公開GitHubリポジトリで、機能ごとのfeatureブランチを用いる。[Git・GitHub運用](git-workflow.md)に従い、mainへ直接実装しない。
+
 重要な境界は[受入基準](testing.md)を満たすテストを作る。実装の内部構造や文書の文言をなぞるだけのテストは作らない。実メール・実AIを自動テストの標準にしない。
 
 pnpmのみをパッケージ管理に使い、lockfileをコミットする。Node/pnpmの採用バージョンは実装開始時に動作確認して固定する。既存環境のバージョンを検証なく互換性保証としない。
@@ -79,7 +82,7 @@ pnpmのみをパッケージ管理に使い、lockfileをコミットする。No
 
 ## 8. 実装時に用意する品質コマンド
 
-| コマンド契約（未作成） | 目的 |
+| コマンド | 目的 |
 |---|---|
 | `pnpm lint` / `pnpm format:check` | lint・整形確認 |
 | `pnpm typecheck` | web / gas / domainの型検査 |
@@ -88,4 +91,4 @@ pnpmのみをパッケージ管理に使い、lockfileをコミットする。No
 | `pnpm test:e2e` | モック環境の主要画面操作 |
 | `pnpm build` | 静的web出力とGASバンドル |
 
-基盤構築時にこれらの実際のpackage scriptを定義してREADMEに起動手順を記載する。現時点で実行できると案内しない。
+基盤で実装済みのコマンドはpackage.jsonとREADMEに記載する。未作成のRules試験や本番接続試験を実行済みと案内しない。

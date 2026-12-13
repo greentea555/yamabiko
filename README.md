@@ -12,6 +12,7 @@
 - [機能仕様](docs/specification.md)・[構成](docs/architecture.md)・[データ設計](docs/data-model.md)。
 - [コーディング規約](docs/coding-standards.md)・[テスト基準](docs/testing.md)・[運用](docs/operations.md)・[実装計画](docs/implementation-plan.md)。
 - エージェント向け：[AGENTS.md](AGENTS.md)、[開発スキル](skills/yamabiko-development/SKILL.md)。
+- [Git・GitHub運用](docs/git-workflow.md)：`yamabiko`を公開リポジトリとして管理し、機能ごとのfeatureブランチで開発します。
 
 初期構成はFirebaseと有料AIを1プロジェクトにまとめる案です。FirebaseはBlazeの無料枠を利用します。1日30通の上限に加え、AI回数・費用・探索にも上限を設けます。詳しい[費用試算](docs/references-and-cost.md)を参照してください。
 

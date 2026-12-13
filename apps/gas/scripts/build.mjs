@@ -10,6 +10,13 @@ await build({
   globalName: 'YamabikoWorker',
   platform: 'neutral',
   target: 'es2020',
-  footer: { js: 'function runWorker() { return YamabikoWorker.runWorker(); }' },
+  footer: {
+    js: ['runWorker', 'checkEnvironment', 'initializeStorage']
+      .map(
+        (name) =>
+          `function ${name}() { return YamabikoWorker.${name}().then(function(result) { console.log(JSON.stringify(result)); return result; }); }`,
+      )
+      .join('\n'),
+  },
 })
 await copyFile('appsscript.json', 'dist/appsscript.json')

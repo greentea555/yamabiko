@@ -1,1 +1,10 @@
-{ "indexes": [], "fieldOverrides": [] }
+{
+  "indexes": [],
+  "fieldOverrides": [
+    {
+      "collectionGroup": "messages",
+      "fieldPath": "textBody",
+      "indexes": []
+    }
+  ]
+}

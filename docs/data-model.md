@@ -116,3 +116,14 @@ Gmail送信とDB更新は原子的にできないためexactly-onceを保証し�
 日時はFirestore Timestamp。ワーカーのRESTアダプター内ではDateへ変換する。再開で既存予約は消さず、外部処理直前の権限判定で停止前の予約にも自動返信抑止を適用する。SKIPの時刻フィルターは保存済み予約に適用せず、未予約候補だけを除外する。
 
 RESTは[batchGet](https://firebase.google.com/docs/firestore/reference/rest/v1/projects.databases.documents/batchGet)にtransactionを渡して読み、commitでまとめて確定する。競合は最大5回、コミット応答不明は盲目的に再実行せず呼出元へ失敗を返す。GAS UrlFetchAppへの接続と実環境のIAM検証は次段階。
+
+
+## 受信同期の実装（2026-12-13）
+
+- `workerState/sync`：historyId、pageToken、pending（ids/index/historyId/nextPageToken）、version、budgetDay。ページ取得後にpendingを保存し、各候補の保存後にindexを進める。ページ完了時だけ履歴チェックポイントを進める。
+- `discoveryUsage/{JST日付}`：pageAttempts（最大576）、historyEvents（最大2000、各回25を事前予約し成功時だけ実件数へ精算）、candidateAttempts（最大1000）。失敗時の履歴予約とAPI呼出し回数は返却しない。受信30通とは別の探索上限。
+- `inboundReservations/{messageId}`：bodyAttempts（最大2）、state、completedAtを追加。保存済みメッセージは本文取得せず次へ進む。
+- `messages/{messageId}`：inquiryId、direction、internalDate、subject、textBody、processingState、reviewReason、suppressAutoReply、schemaVersion。メールヘッダーの送信先解析、AI結果は次段階。
+- `inquiries/{threadId}`：追加受信でNEW・needsReviewへ戻し、担当者と既存自動返信状態を維持。現段階ではカテゴリUNKNOWNで作成し、AI未接続を明示する。
+
+本文の単一フィールドindexは無効にする。初期化関数はcreateOnlyのトランザクションで制御・枠・同期位置・初期管理者を作り、既存環境を0へ戻さない。

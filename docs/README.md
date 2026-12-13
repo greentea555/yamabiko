@@ -15,6 +15,7 @@
 | [Git・GitHub運用](git-workflow.md) | featureブランチ、公開リポジトリ、PRと統合手順 |
 | [ローカル開発](local-development.md) | 起動、品質コマンド、モックで試せる範囲と未実装事項 |
 | [テスト・受入基準](testing.md) | 要件ID別のテスト、モック、障害注入、完了条件 |
+| [初回セットアップ](setup-guide.md) | 初心者向けのFirebase・Cloud・GAS準備、接続確認、配置、つまずき対応 |
 | [設定・運用手順](operations.md) | 設定値、導入、停止対応、確認待ち、権限交代、復旧 |
 | [実装計画](implementation-plan.md) | 実装順序、各段階の成果物、未実施の確認 |
 | [公式資料・費用](references-and-cost.md) | 参照先、概算、費用の限界 |

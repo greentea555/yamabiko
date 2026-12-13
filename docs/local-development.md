@@ -31,26 +31,26 @@ pnpm 11の`allowBuilds`でesbuildとvue-demiのインストール時ビルドの
 
 E2Eの初回は`pnpm exec playwright install chromium`が必要。CIでは`--with-deps`も付ける。テストが専用開発サーバーを起動するため、先に手動の3000番ポートのサーバーを終了する。CIは秘密情報なしで実行し、自動デプロイをしない。
 
-Node.js 26.15.0上でlint・整形・型検査・単体30件・静的/GASビルド・PC/スマホE2E4件・認証E2E1件・Firestore Emulator18件を確認。Nuxt関連モジュールから`css.devSourcemap`の非推奨警告が出るが、ビルドは成功する。プロジェクト自身ではこの旧オプションを設定していない。Firebase SDK追加により500 kB超のチャンク警告も出る（ビルド成功）。
+Node.js 26.15.0上でlint・整形・型検査・単体46件・静的/GASビルド・PC/スマホE2E4件・認証E2E1件・Firestore Emulator20件を確認。Nuxt関連モジュールから`css.devSourcemap`の非推奨警告が出るが、ビルドは成功する。プロジェクト自身ではこの旧オプションを設定していない。Firebase SDK追加により500 kB超のチャンク警告も出る（ビルド成功）。
 
 ## 成果物
 
 - `apps/web/.output/public`：静的画面（デモと接続設定付き管理画面）。
 - `firebase/firestore.rules`：Google・許可リスト・UIDによる認可。ブラウザの直接カウンタ更新は不可。
 - `packages/firestore`：RESTトランザクション、受信枠予約、停止、再開依頼の適用。
-- `apps/gas/dist/Code.js`と`appsscript.json`：GAS形式のモック入口。
+- `apps/gas/dist/Code.js`と`appsscript.json`：GAS形式の入口（既定mock、明示設定で読み取り取り込み）。
 - `packages/domain`：分類出力スキーマ、確認待ち判定、受信予約の判断、JST日/月境界。
 - `packages/test-fixtures`：架空人物とexample.comのみのサンプル。
 
-GASの`runWorker()`は`ready=false`と`PRODUCTION_ADAPTERS_NOT_IMPLEMENTED`を返す。処理成功や本番稼働を表すものではない。トリガー作成・clasp push・デプロイは自動実行しない。
+GASの`runWorker()`はWORKER_MODE未設定/mockなら`ready=false`・`MOCK_MODE`を返す。WORKER_MODE=ingestとDRY_RUN=true等を明示すると読み取り取り込みを実行する。初回設定は`initializeStorage()`、読取接続確認は`checkEnvironment()`。配置とプロパティ一覧は[初回セットアップ](setup-guide.md)を参照。トリガー作成・デプロイは自動実行しない。
 
 ## まだ実装していない範囲
 
-Gmail候補探索・本文同期、GASへのFirestore通信接続、実AI、返信送信、メモ/下書きの保存、ユーザー管理、設定変更、通知・月次集計は未実装。再開依頼はFirestoreへ保存できるが、定期ワーカーによる自動適用はまだない。サービスの適用処理はEmulatorで検証する。
+GAS OAuth・実Gmail・本番FirestoreのPoCは未実施。履歴失効時の再同期、HTML本文のテキスト化、添付、実AI、返信送信、メモ/下書きの保存、ユーザー管理、設定変更、通知・月次集計は未実装。再開依頼はワーカーが最大5件ずつ適用できる。Gmailはfake、FirestoreはEmulatorで受信保存・再実行を検証する。
 
 受信枠の永続化は`InboundService`を使う。`getProcessingPermission`を外部処理直前に呼び、停止と保留分の自動返信抑止を再確認する。戻り値は自動返信の許可そのものではなく、分類・送信予算・最新権限等の検証が別途必要。
 
-このブランチは`feature/project-foundation`の変更に依存する。mainへのマージ、本番設定、デプロイ、実メール送信は未実施。
+このブランチは`feature/auth-and-inbound-persistence`の変更に依存する。mainへのマージ、本番設定、デプロイ、実メール送信は未実施。
 
 ## Emulatorで管理画面を動かす
 
@@ -76,3 +76,12 @@ Emulatorは`demo-yamabiko`・127.0.0.1に固定。Java 21で動作確認して�
 ## 参照
 
 [Nuxt導入](https://nuxt.com/docs/4.x/getting-started/installation)、[Nuxt UI導入](https://ui.nuxt.com/docs/getting-started/installation/nuxt)、[pnpm 11移行](https://pnpm.io/blog/releases/11.0)、[GitHub checkout](https://github.com/actions/checkout)、[GitHub setup-node](https://github.com/actions/setup-node)。
+
+
+## 受信ワーカーの現在の範囲
+
+Gmail historyのmessageAddedを1実行2ページ・各最大25候補まで読み、metadataでID・ラベル・受信時刻を取得する。Spam/Trashも30通枠に含め、本文は取得せずEXCLUDEDを保存する。一般受信は予約と停止再確認の後にplain textを保存し、AI_NOT_CONNECTEDの確認待ちにする。送信APIは実装せず、manifestもgmail.readonlyに限定する。
+
+ページのIDと途中位置をFirestoreへ保存し、全件処理後にhistoryIdを更新する。本文取得失敗は枠を保持して最大2回まで、以降は確認待ち。候補照合は1日1000回、historyは最大25イベント分をページ取得前に予約して2000イベント/日まで。成功時は実件数へ精算し、失敗時は予約を保持する。APIページ呼出し自体は空結果・失敗も含め576回/日まで。1回約4分で進捗を残して終了する。ScriptLockとDB版数の照合を併用する。
+
+history 404・巨大ページ・削除済み候補は位置を飛ばさずPAUSED。復旧用の全件再走査はまだ行わない。受信本文を保存するため、ingestのDRY_RUNは「副作用なし」ではない。実環境での利用はsetup-guideの手動PoCから始める。

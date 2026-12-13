@@ -1,6 +1,6 @@
 # 設定・運用手順
 
-この文書は実装対象の運用仕様。画面やコマンドはまだ存在しないため、実行済みの設定手順ではない。CLIの具体的なコマンド、プロジェクトID、デプロイ先はPoC・基盤構築時に追記する。
+この文書は全体の運用仕様。現時点で実行できる具体的な準備・配置・接続試験は[初回セットアップ](setup-guide.md)を参照する。AI・送信等の未実装範囲を含み、実環境のPoC合格報告ではない。
 
 ## 1. 設定値
 
@@ -30,6 +30,7 @@
 | draftMaxInputTokens / OutputTokens | 6000 / 1200 | 暫定。文案・校正 |
 | reportMaxInputTokens / OutputTokens | 10000 / 2000 | 暫定。月次分析 |
 | discoveryPageSize / PagesPerRun | 25候補 / 2ページ | 暫定。探索にも予算を適用 |
+| dailyDiscoveryPages | 576回 | 暫定。空結果・失敗を含むページAPI回数 |
 | dailyDiscoveryCandidates / HistoryEvents | 1000 / 2000 | 暫定。超過時確認待ちの停止 |
 | bodyRetentionDays | 365日 | 暫定。本文・メモ・下書き・AI入力結果 |
 | auditReportRetentionDays | 730日 | 暫定。監査・レポート。最小tombstoneは別扱い |

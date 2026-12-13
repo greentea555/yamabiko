@@ -4,7 +4,7 @@
 
 > **開発状況　認証・Firestore受信枠の基盤を実装**
 >
-> デモ画面に加え、Googleログイン・アクセス制御・1日30通の原子的予約と停止/再開をEmulatorで検証しています。本番Google接続、メールの取得・送信、定期ワーカーへの接続は未実装です。現在の実装仕様は[docsの一覧](docs/README.md)を参照してください。
+> デモ画面に加え、Googleログイン・アクセス制御・1日30通の原子的予約と停止/再開をEmulatorで検証しています。GASの読み取り専用受信ワーカーと初回設定関数を追加しました。実アカウントPoCは未実施、AI・メール送信は未実装です。現在の実装仕様は[docsの一覧](docs/README.md)を参照してください。
 
 ## ローカルで動かす
 
@@ -158,3 +158,5 @@ Geminiからは分類、100文字以内の要約、氏名、確認が必要か�
 - [Google CloudのGemini料金](https://cloud.google.com/model-garden/pricing?hl=ja)
 
 認証・Firestore管理画面は`/workspace`です。既定では接続無効。Emulatorでの起動と実装済み/未実装の範囲は[ローカル開発手順](docs/local-development.md)を参照してください。
+
+Firebase・Google Cloud・GASを初めて準備する方は、[初回セットアップマニュアル](docs/setup-guide.md)の1〜6章から進めてください。接続試験・初期管理者登録・Hosting配置・停止方法も同じ文書にまとめています。

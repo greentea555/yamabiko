@@ -1,3 +1,5 @@
+import { SyncStore } from '../../apps/gas/src/sync-store'
+import { executeWorker } from '../../apps/gas/src/worker'
 import { readFileSync } from 'node:fs'
 import {
   initializeTestEnvironment,
@@ -374,5 +376,82 @@ describe('認証とRules', () => {
     await seed('access/admin@example.com', { ...grant, role: 'VIEWER' })
     await assertSucceeds(getDoc(doc(client(), 'inquiries/one')))
     await assertFails(setDoc(doc(client(), 'controlRequests/viewer'), payload))
+  })
+})
+
+describe('GmailワーカーとFirestoreの接続（Gmailは架空）', () => {
+  it('受信保存と同期進捗を永続化し、再実行でも件数を増やさない', async () => {
+    await seed('workerState/sync', {
+      historyId: '100',
+      pageToken: null,
+      pending: null,
+      version: 1,
+      budgetDay: '2026-12-13',
+    })
+    await seed('discoveryUsage/2026-12-13', {
+      pageAttempts: 0,
+      candidateAttempts: 0,
+      historyEvents: 0,
+    })
+    const sync = new SyncStore(store, () => clock.value)
+    const gmail = {
+      profile: async () => ({
+        emailAddress: 'club@example.com',
+        historyId: '200',
+      }),
+      history: async () => ({
+        historyEvents: 1,
+        ids: ['first'],
+        historyId: '200',
+        nextPageToken: null,
+      }),
+      metadata: async () => ({
+        id: 'first',
+        threadId: 'thread1',
+        internalDate: String(clock.value.getTime()),
+        labelIds: ['INBOX'],
+      }),
+      content: async () => ({
+        subject: '架空の受信',
+        textBody: '架空の本文',
+        reviewReason: 'AI_NOT_CONNECTED',
+      }),
+    }
+    const run = () =>
+      executeWorker({
+        gmail,
+        sync,
+        inbound: service,
+        organizationEmail: 'club@example.com',
+        now: () => clock.value,
+      })
+    await run()
+    await run()
+    expect(await read('dailyUsage/2026-12-13')).toEqual({ reservedCount: 1 })
+    expect(await read('messages/first')).toMatchObject({
+      processingState: 'REVIEW_REQUIRED',
+      textBody: '架空の本文',
+    })
+    expect(await read('workerState/sync')).toMatchObject({
+      historyId: '200',
+      pending: null,
+    })
+    expect(await read('inquiries/thread1')).toMatchObject({
+      needsReview: true,
+      status: 'NEW',
+    })
+  })
+  it('探索前の日跨ぎ判定で停止を確定する', async () => {
+    await seed('processingControl/inbound', {
+      ...initial,
+      state: 'LIMIT_REACHED',
+    })
+    await seed('dailyUsage/2026-12-13', { reservedCount: 30 })
+    clock.value = new Date('2026-12-13T15:00:00Z')
+    expect(await service.checkDiscoveryAllowed()).toBe(false)
+    expect(await read('processingControl/inbound')).toMatchObject({
+      state: 'PAUSED',
+      reason: 'PREVIOUS_DAY_LIMIT',
+    })
   })
 })

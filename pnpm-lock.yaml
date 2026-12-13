@@ -50,6 +50,12 @@ importers:
       '@yamabiko/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@yamabiko/firestore':
+        specifier: workspace:*
+        version: link:../../packages/firestore
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
     devDependencies:
       '@types/google-apps-script':
         specifier: 2.0.18

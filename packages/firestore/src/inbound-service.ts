@@ -55,6 +55,94 @@ export class InboundService {
     private readonly now: () => Date,
   ) {}
 
+  // 候補を探す前にも日跨ぎ・停止を確定する。停止中はGmailを呼ばない。
+  async checkDiscoveryAllowed(reasonToPause?: string) {
+    return this.store.run(async (tx) => {
+      const now = z.date().parse(this.now())
+      const today = getJstDayKey(now)
+      const control = controlSchema.parse(
+        await tx.get('processingControl/inbound'),
+      )
+      const settings = settingsSchema.parse(await tx.get('settings/automation'))
+      const previous = usageSchema.parse(
+        await tx.get(`dailyUsage/${control.dayKey}`),
+      )
+      if (control.dayKey > today) throw new Error('CLOCK_MOVED_BACKWARDS')
+      const current =
+        control.dayKey === today
+          ? previous
+          : usageSchema.parse(
+              (await tx.get(`dailyUsage/${today}`)) ?? { reservedCount: 0 },
+            )
+      const reason =
+        reasonToPause ??
+        (control.dayKey !== today &&
+        (control.state === 'LIMIT_REACHED' ||
+          previous.reservedCount >= settings.dailyInboundLimit)
+          ? 'PREVIOUS_DAY_LIMIT'
+          : null)
+      if (control.state === 'PAUSED') {
+        if (control.dayKey !== today) {
+          tx.set(`dailyUsage/${today}`, current)
+          projectStatus(
+            tx,
+            { ...control, dayKey: today },
+            current.reservedCount,
+            settings.dailyInboundLimit,
+            now,
+          )
+        }
+        return false
+      }
+      if (reason) {
+        const eventId = `inbound-${control.version + 1}`
+        const paused: Control = {
+          ...control,
+          state: 'PAUSED',
+          dayKey: today,
+          reason,
+          pauseEventId: eventId,
+          version: control.version + 1,
+        }
+        tx.set(
+          `pauseEvents/${eventId}`,
+          { reason, startedAt: now, version: paused.version },
+          true,
+        )
+        tx.set(
+          `coverageGaps/${eventId}`,
+          { startedAt: now, endedAt: null, mode: null },
+          true,
+        )
+        tx.set(
+          `auditEvents/${eventId}`,
+          { action: 'PAUSE_INBOUND', at: now, reason },
+          true,
+        )
+        tx.set(`dailyUsage/${today}`, current)
+        projectStatus(
+          tx,
+          paused,
+          current.reservedCount,
+          settings.dailyInboundLimit,
+          now,
+        )
+        return false
+      }
+      if (control.dayKey !== today) {
+        tx.set(`dailyUsage/${today}`, current)
+        projectStatus(
+          tx,
+          { ...control, dayKey: today },
+          current.reservedCount,
+          settings.dailyInboundLimit,
+          now,
+        )
+      }
+      return true
+    })
+  }
+
   async reserveInboundSlot(input: {
     messageId: string
     threadId: string

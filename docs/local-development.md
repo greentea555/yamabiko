@@ -9,7 +9,7 @@ mise exec -- pnpm install --frozen-lockfile
 mise exec -- pnpm dev
 ```
 
-`http://127.0.0.1:3000`を開く。ルートはモック専用画面。`/workspace`が認証・Firestore用画面で、既定では接続を無効化している。実データや認証情報は不要。検索、カテゴリ/確認待ちの絞り込み、受信本文の詳細表示を操作できる。
+`http://127.0.0.1:3000`を開く。ルートはモック専用画面。`/workspace`が認証・Firestore用画面で、既定では接続を無効化している。Emulator接続時は許可済みユーザーが最大50件の問い合わせを一覧し、選択した問い合わせのメール履歴を時系列で閲覧できる。詳細画面は読み取り専用で、担当・状態変更、メモ、返信は未実装。
 
 miseを使わない環境では指定バージョンのNode/pnpmをPATHに設定し、`pnpm install --frozen-lockfile`、`pnpm dev`で同じ操作ができる。
 
@@ -27,7 +27,7 @@ pnpm 11の`allowBuilds`でesbuildとvue-demiのインストール時ビルドの
 | `pnpm check` | lint、整形、型検査、単体テスト、ビルドを順番に実行 |
 | `pnpm test:e2e` | ChromiumのPC/スマホ幅で検索・詳細・空状態・横幅を検証 |
 | `pnpm test:rules` | Auth/Firestore Emulatorで認可・同時予約・停止/再開を検証 |
-| `pnpm test:auth-e2e` | EmulatorでGoogleログイン・UID紐付け・再開依頼・失効を操作 |
+| `pnpm test:auth-e2e` | EmulatorでGoogleログイン・UID紐付け・問い合わせ履歴表示・再開依頼・失効を操作 |
 
 E2Eの初回は`pnpm exec playwright install chromium`が必要。CIでは`--with-deps`も付ける。テストが専用開発サーバーを起動するため、先に手動の3000番ポートのサーバーを終了する。CIは秘密情報なしで実行し、自動デプロイをしない。
 

@@ -8,17 +8,28 @@ const {
   error,
   status,
   inquiries,
+  selectedInquiryId,
+  messages,
   enabled,
   login,
   logout,
   resume,
+  selectInquiry,
 } = useWorkspace()
 const reason = ref('')
 const resumeMode = ref<'BACKLOG' | 'SKIP'>('BACKLOG')
+const formatDate = (date: Date | null) =>
+  date
+    ? new Intl.DateTimeFormat('ja-JP', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: 'Asia/Tokyo',
+      }).format(date)
+    : '日時不明'
 </script>
 
 <template>
-  <main class="mx-auto max-w-3xl space-y-6 p-6">
+  <main class="mx-auto max-w-5xl space-y-6 p-6">
     <h1 class="text-2xl font-bold">yamabiko 管理画面</h1>
     <p v-if="!enabled">
       接続は無効です。ローカル開発手順で接続先を設定してください。
@@ -69,12 +80,71 @@ const resumeMode = ref<'BACKLOG' | 'SKIP'>('BACKLOG')
           >
         </form>
         <h2 class="text-xl font-bold">問い合わせ（最大50件）</h2>
-        <ul v-if="inquiries.length">
-          <li v-for="entry in inquiries" :key="entry.id">
-            {{ entry.subject }}
-          </li>
-        </ul>
-        <p v-else>問い合わせはありません。</p>
+        <p v-if="!inquiries.length">問い合わせはありません。</p>
+        <div
+          v-else
+          class="grid gap-6 md:grid-cols-[minmax(16rem,0.8fr)_minmax(0,1.2fr)]"
+        >
+          <ul class="divide-y rounded border">
+            <li v-for="entry in inquiries" :key="entry.id">
+              <button
+                class="min-h-16 w-full p-4 text-left hover:bg-gray-50 focus-visible:outline-2"
+                :aria-pressed="selectedInquiryId === entry.id"
+                @click="selectInquiry(entry.id)"
+              >
+                <span class="block font-semibold">{{ entry.subject }}</span>
+                <span class="mt-1 block text-sm">
+                  {{ entry.senderName || entry.senderEmail || '送信者不明' }}
+                  <span v-if="entry.category">／{{ entry.category }}</span>
+                  <span v-if="entry.status">／{{ entry.status }}</span>
+                </span>
+                <span v-if="entry.summary" class="mt-2 block text-sm">
+                  {{ entry.summary }}
+                </span>
+                <span class="mt-2 block text-sm text-gray-600">
+                  {{ formatDate(entry.firstReceivedAt) }}
+                </span>
+              </button>
+            </li>
+          </ul>
+          <section
+            v-if="selectedInquiryId"
+            class="space-y-4"
+            aria-live="polite"
+          >
+            <h3 class="text-lg font-bold">メールのやり取り</h3>
+            <ol v-if="messages.length" class="space-y-4">
+              <li
+                v-for="message in messages"
+                :key="message.id"
+                class="rounded border p-4"
+              >
+                <div class="flex flex-wrap justify-between gap-2">
+                  <strong>{{
+                    message.direction === 'OUTBOUND' ? '送信' : '受信'
+                  }}</strong>
+                  <time
+                    v-if="message.internalDate"
+                    :datetime="message.internalDate.toISOString()"
+                  >
+                    {{ formatDate(message.internalDate) }}
+                  </time>
+                  <span v-else>日時不明</span>
+                </div>
+                <p v-if="message.subject" class="mt-2 font-medium">
+                  {{ message.subject }}
+                </p>
+                <p class="mt-3 whitespace-pre-wrap break-words">
+                  {{ message.textBody || '本文なし' }}
+                </p>
+              </li>
+            </ol>
+            <p v-else>この問い合わせに記録されたメールはありません。</p>
+          </section>
+          <p v-else class="self-start">
+            問い合わせを選ぶと、メールのやり取りを表示します。
+          </p>
+        </div>
       </section>
     </template>
     <NuxtLink to="/">デモ画面へ</NuxtLink>

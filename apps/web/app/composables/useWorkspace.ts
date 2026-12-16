@@ -22,6 +22,8 @@ import {
   setDoc,
   query,
   limit,
+  Timestamp,
+  where,
 } from 'firebase/firestore'
 import { accessGrantSchema } from '@yamabiko/domain'
 
@@ -32,6 +34,32 @@ type Status = {
   pauseEventId: string | null
   version: number
 }
+
+type Inquiry = {
+  id: string
+  subject: string
+  senderName: string
+  senderEmail: string
+  category: string
+  status: string
+  summary: string
+  firstReceivedAt: Date | null
+}
+
+type Message = {
+  id: string
+  direction: string
+  subject: string
+  textBody: string
+  internalDate: Date | null
+}
+
+function toDate(value: unknown): Date | null {
+  if (value instanceof Timestamp) return value.toDate()
+  if (value instanceof Date) return value
+  return null
+}
+
 export function useWorkspace() {
   const config = useRuntimeConfig().public
   const state = ref('未ログイン')
@@ -40,19 +68,25 @@ export function useWorkspace() {
   const busy = ref(false)
   const error = ref('')
   const status = ref<Status | null>(null)
-  const inquiries = ref<{ id: string; subject: string }[]>([])
+  const inquiries = ref<Inquiry[]>([])
+  const selectedInquiryId = ref<string | null>(null)
+  const messages = ref<Message[]>([])
   const mode = config.firebaseMode
   const enabled = mode === 'emulator' || mode === 'firebase'
   let generation = 0
   let stopGrant = () => {}
   let stopStatus = () => {}
   let stopInquiries = () => {}
+  let stopMessages = () => {}
   const clearData = () => {
     stopStatus()
     stopInquiries()
+    stopMessages()
     role.value = null
     status.value = null
     inquiries.value = []
+    selectedInquiryId.value = null
+    messages.value = []
   }
   if (!enabled)
     return {
@@ -63,10 +97,13 @@ export function useWorkspace() {
       error,
       status,
       inquiries,
+      selectedInquiryId,
+      messages,
       enabled,
       login: async () => {},
       logout: async () => {},
       resume: async () => {},
+      selectInquiry: () => {},
     }
   const emulator = mode === 'emulator'
   if (
@@ -201,13 +238,29 @@ export function useWorkspace() {
             query(collection(db, 'inquiries'), limit(50)),
             (view) => {
               if (current !== generation || !role.value) return
-              inquiries.value = view.docs.map((entry) => ({
-                id: entry.id,
-                subject:
-                  typeof entry.data().subject === 'string'
-                    ? entry.data().subject
-                    : '件名なし',
-              }))
+              inquiries.value = view.docs.map((entry) => {
+                const data = entry.data()
+                return {
+                  id: entry.id,
+                  subject:
+                    typeof data.subject === 'string'
+                      ? data.subject
+                      : '件名なし',
+                  senderName:
+                    typeof data.senderName === 'string' ? data.senderName : '',
+                  senderEmail:
+                    typeof data.senderEmail === 'string'
+                      ? data.senderEmail
+                      : '',
+                  category:
+                    typeof data.category === 'string'
+                      ? data.category
+                      : 'UNKNOWN',
+                  status: typeof data.status === 'string' ? data.status : 'NEW',
+                  summary: typeof data.summary === 'string' ? data.summary : '',
+                  firstReceivedAt: toDate(data.firstReceivedAt),
+                }
+              })
             },
             () => {
               clearData()
@@ -282,6 +335,42 @@ export function useWorkspace() {
       busy.value = false
     }
   }
+  const selectInquiry = (id: string) => {
+    stopMessages()
+    messages.value = []
+    selectedInquiryId.value = id
+    if (!role.value) return
+    stopMessages = onSnapshot(
+      query(
+        collection(db, 'messages'),
+        where('inquiryId', '==', id),
+        limit(100),
+      ),
+      (view) => {
+        messages.value = view.docs
+          .map((entry) => {
+            const data = entry.data()
+            return {
+              id: entry.id,
+              direction:
+                typeof data.direction === 'string' ? data.direction : 'INBOUND',
+              subject: typeof data.subject === 'string' ? data.subject : '',
+              textBody: typeof data.textBody === 'string' ? data.textBody : '',
+              internalDate: toDate(data.internalDate),
+            }
+          })
+          .sort(
+            (left, right) =>
+              (left.internalDate?.getTime() ?? 0) -
+              (right.internalDate?.getTime() ?? 0),
+          )
+      },
+      () => {
+        messages.value = []
+        error.value = 'メールのやり取りを取得できませんでした。'
+      },
+    )
+  }
   return {
     state,
     role,
@@ -290,9 +379,12 @@ export function useWorkspace() {
     error,
     status,
     inquiries,
+    selectedInquiryId,
+    messages,
     enabled,
     login,
     logout,
     resume,
+    selectInquiry,
   }
 }

@@ -87,7 +87,7 @@
 
 `pnpm test:rules`はS-01〜S-05に対応し、重複/並行予約、30/31通、JST日跨ぎ、欠損カウンタ、再開時の使用数維持、古い依頼、権限失効、保留の自動返信抑止、SKIPを検証する。Rulesでは未認証・Google以外・未確認メール・UID不一致・失効・viewerの操作・偽監査・直接カウンタ更新を拒否する試験を行う。
 
-`pnpm test:auth-e2e`は実ブラウザとAuth Emulatorで、初回Googleログイン→UID/監査の保存→再開依頼→権限失効時の表示消去を検証する。本番Google認証、GASトリガー、Gmail/Gemini送信APIの試験ではない。
+`pnpm test:auth-e2e`は実ブラウザとAuth/Firestore Emulatorで、初回Googleログイン→UID/監査の保存→問い合わせ一覧から受信・送信メッセージの時系列表示→再開依頼→権限失効時の表示消去を検証する。問い合わせ詳細の操作は読み取り専用。本番Google認証、GASトリガー、Gmail/Gemini送信APIの試験ではない。
 
 
 ## 読み取り専用Gmailワーカーの試験

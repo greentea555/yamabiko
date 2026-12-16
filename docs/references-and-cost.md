@@ -23,6 +23,9 @@
 | [Gmail送信](https://developers.google.com/workspace/gmail/api/guides/sending) | MIME、送信API |
 | [Gmailスレッド](https://developers.google.com/workspace/gmail/api/guides/threads) | threadId、References、In-Reply-To、件名 |
 | [Gemini 3.1 Flash-Lite](https://docs.cloud.google.com/gemini/platform/models/gemini/3-1-flash-lite) | モデルID、構造化出力 |
+| [Vertex AI GenerateContent REST](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/reference/rest/v1/projects.locations.publishers.models/generateContent) | OAuth bearer、API path、必要IAM permission |
+| [Vertex AI structured output](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/multimodal/control-generated-output) | responseMimeTypeとresponseSchema |
+| [Vertex AI access control](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/access-control) | `aiplatform.endpoints.predict`と推奨IAM role |
 | [Google Cloudモデル料金](https://cloud.google.com/model-garden/pricing) | テキスト入力・出力料金 |
 | [生成AIのデータ保持](https://docs.cloud.google.com/gemini/platform/resources/zero-data-retention) | 学習制限とデータ保持条件の違い |
 | [Cloud Billing予算](https://docs.cloud.google.com/billing/docs/how-to/budgets) | alerts-onlyは自動停止ではない。spend capはサービス対応確認が必要 |

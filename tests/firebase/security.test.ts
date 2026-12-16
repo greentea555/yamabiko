@@ -291,6 +291,31 @@ describe('S-01〜05 原子的予約と再開', () => {
   })
 })
 
+describe('S-07 Gemini日次利用枠', () => {
+  it('並行する分類予約でも日次100回を超えない', async () => {
+    await seed('dailyAiUsage/2026-12-13', {
+      attempts: 99,
+      promptTokens: 0,
+      outputTokens: 0,
+    })
+    await seed('inboundReservations/ai-a', { threadId: 'thread-a' })
+    await seed('inboundReservations/ai-b', { threadId: 'thread-b' })
+    const sync = new SyncStore(store, () => clock.value)
+
+    const results = await Promise.all([
+      sync.reserveClassificationAttempt('ai-a', 100),
+      sync.reserveClassificationAttempt('ai-b', 100),
+    ])
+
+    expect(results.sort()).toEqual(['BUDGET_EXHAUSTED', 'RESERVED'])
+    expect(await read('dailyAiUsage/2026-12-13')).toEqual({
+      attempts: 100,
+      promptTokens: 0,
+      outputTokens: 0,
+    })
+  })
+})
+
 describe('認証とRules', () => {
   it('未ログイン・許可なし・未確認・別providerを拒否', async () => {
     for (const db of [
@@ -424,22 +449,48 @@ describe('GmailワーカーとFirestoreの接続（Gmailは架空）', () => {
         inbound: service,
         organizationEmail: 'club@example.com',
         now: () => clock.value,
+        geminiEnabled: true,
+        modelId: 'gemini-3.1-flash-lite',
+        location: 'global',
+        gemini: {
+          classify: async () => ({
+            classification: {
+              category: 'JOIN',
+              confidence: 0.96,
+              summary: '入会を希望している',
+              senderName: null,
+              requiresHumanReview: false,
+              reason: '本文に入会希望が明記されています',
+            },
+            usage: { promptTokens: 110, outputTokens: 35 },
+          }),
+        },
       })
     await run()
     await run()
     expect(await read('dailyUsage/2026-12-13')).toEqual({ reservedCount: 1 })
     expect(await read('messages/first')).toMatchObject({
-      processingState: 'REVIEW_REQUIRED',
+      processingState: 'CLASSIFIED',
       textBody: '架空の本文',
+      aiResult: { category: 'JOIN', confidence: 0.96 },
+      aiUsage: { promptTokens: 110, outputTokens: 35 },
+    })
+    expect(await read('dailyAiUsage/2026-12-13')).toEqual({
+      attempts: 1,
+      promptTokens: 110,
+      outputTokens: 35,
+    })
+    expect(await read('inquiries/thread1')).toMatchObject({
+      category: 'JOIN',
+      aiCategory: 'JOIN',
+      summary: '入会を希望している',
+      needsReview: false,
     })
     expect(await read('workerState/sync')).toMatchObject({
       historyId: '200',
       pending: null,
     })
-    expect(await read('inquiries/thread1')).toMatchObject({
-      needsReview: true,
-      status: 'NEW',
-    })
+    expect(await read('inquiries/thread1')).toMatchObject({ status: 'NEW' })
   })
   it('探索前の日跨ぎ判定で停止を確定する', async () => {
     await seed('processingControl/inbound', {
@@ -453,5 +504,35 @@ describe('GmailワーカーとFirestoreの接続（Gmailは架空）', () => {
       state: 'PAUSED',
       reason: 'PREVIOUS_DAY_LIMIT',
     })
+  })
+})
+
+describe('AI予約の停止・欠損境界', () => {
+  it('使用中の日次カウンタが消えた場合は0扱いで再開しない', async () => {
+    await service.reserveInboundSlot(candidate('aiFirst'))
+    await service.reserveInboundSlot(candidate('aiSecond'))
+    const sync = new SyncStore(store, () => clock.value)
+    expect(await sync.reserveClassificationAttempt('aiFirst', 100)).toBe(
+      'RESERVED',
+    )
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const { deleteDoc } = await import('firebase/firestore')
+      await deleteDoc(doc(ctx.firestore(), 'dailyAiUsage/2026-12-13'))
+    })
+    await expect(
+      sync.reserveClassificationAttempt('aiSecond', 100),
+    ).rejects.toThrow('AI_USAGE_MISSING')
+    expect(await read('inboundReservations/aiSecond')).not.toHaveProperty(
+      'aiState',
+    )
+  })
+  it('停止確定後はAI予約も拒否する', async () => {
+    await service.reserveInboundSlot(candidate('aiPaused'))
+    await service.checkDiscoveryAllowed('MANUAL_PAUSE')
+    const sync = new SyncStore(store, () => clock.value)
+    expect(await sync.reserveClassificationAttempt('aiPaused', 100)).toBe(
+      'PAUSED',
+    )
+    expect(await read('dailyAiUsage/2026-12-13')).toBeNull()
   })
 })

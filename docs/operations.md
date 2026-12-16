@@ -19,14 +19,16 @@
 | minConfidence | 0.90 | 暫定。単独の送信条件にはしない |
 | senderCooldownHours | 24 | 暫定。同一送信者への自動返信間隔 |
 | overdueDays | 3 | 未対応通知の初期値、設定可能 |
-| modelId | gemini-3.1-flash-lite | 第一候補。実利用可否はPoCで確認 |
-| modelLocation | global | 暫定。国内処理の保証ではない |
-| dailyAiAttempts | 100回 | 暫定。すべての用途・再試行を合算 |
+| GEMINI_ENABLED | false | GAS Script Properties。trueを明示した場合だけ受信分類を呼び出す |
+| GEMINI_MODEL_ID | gemini-3.1-flash-lite | GAS Script Properties。Vertex AI model id |
+| GEMINI_LOCATION | global | GAS Script Properties。国内処理の保証ではない |
+| GEMINI_MIN_CONFIDENCE | 0.90 | GAS Script Properties。単独の自動送信条件にはしない |
+| dailyAiAttempts | 100回/JST日 | 実装済み受信分類の上限。失敗・結果不明も消費 |
 | monthlyAiBudgetYen | 未設定（限定PoC後に管理責任者が決定） | 月額目標の保証ではない。初期は呼出し数・トークン上限と実績記録を使い、固定額で過度に停止しない |
-| aiMaxAttemptsPerJob | 2回 | 暫定。初回を含む |
+| aiMaxAttemptsPerJob | 1回（受信分類） | 外部呼び出し結果が不明な場合は再送せず確認待ち。文案ジョブは未実装 |
 | dailyOutboundRecipients | 80宛先 | 暫定。通知・レポート含む。Google側制限を優先 |
 | maxBodyBytes | 102400 | 暫定。UTF-8、超過は切り詰めを表示して確認待ち |
-| classificationMaxInputTokens / OutputTokens | 4000 / 800 | 暫定。システム指示・スキーマ・推論分も考慮して予約 |
+| classificationMaxInputCodePoints / OutputTokens | 2500 / 800 | 入力はUnicode code point数、出力はVertex AIのtoken上限 |
 | draftMaxInputTokens / OutputTokens | 6000 / 1200 | 暫定。文案・校正 |
 | reportMaxInputTokens / OutputTokens | 10000 / 2000 | 暫定。月次分析 |
 | discoveryPageSize / PagesPerRun | 25候補 / 2ページ | 暫定。探索にも予算を適用 |

@@ -25,7 +25,11 @@ import {
   Timestamp,
   where,
 } from 'firebase/firestore'
-import { accessGrantSchema } from '@yamabiko/domain'
+import {
+  accessGrantSchema,
+  classificationSchema,
+  type Classification,
+} from '@yamabiko/domain'
 
 type Status = {
   state: string
@@ -43,6 +47,8 @@ type Inquiry = {
   category: string
   status: string
   summary: string
+  needsReview: boolean
+  reviewReasons: string[]
   firstReceivedAt: Date | null
 }
 
@@ -52,6 +58,8 @@ type Message = {
   subject: string
   textBody: string
   internalDate: Date | null
+  aiResult: Classification | null
+  reviewReason: string | null
 }
 
 function toDate(value: unknown): Date | null {
@@ -258,6 +266,13 @@ export function useWorkspace() {
                       : 'UNKNOWN',
                   status: typeof data.status === 'string' ? data.status : 'NEW',
                   summary: typeof data.summary === 'string' ? data.summary : '',
+                  needsReview: data.needsReview === true,
+                  reviewReasons: Array.isArray(data.reviewReasons)
+                    ? data.reviewReasons.filter(
+                        (reason): reason is string =>
+                          typeof reason === 'string',
+                      )
+                    : [],
                   firstReceivedAt: toDate(data.firstReceivedAt),
                 }
               })
@@ -350,6 +365,7 @@ export function useWorkspace() {
         messages.value = view.docs
           .map((entry) => {
             const data = entry.data()
+            const aiResult = classificationSchema.safeParse(data.aiResult)
             return {
               id: entry.id,
               direction:
@@ -357,6 +373,11 @@ export function useWorkspace() {
               subject: typeof data.subject === 'string' ? data.subject : '',
               textBody: typeof data.textBody === 'string' ? data.textBody : '',
               internalDate: toDate(data.internalDate),
+              aiResult: aiResult.success ? aiResult.data : null,
+              reviewReason:
+                typeof data.reviewReason === 'string'
+                  ? data.reviewReason
+                  : null,
             }
           })
           .sort(

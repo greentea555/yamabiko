@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { getJstDayKey } from '@yamabiko/domain'
+import { getJstDayKey, type Classification } from '@yamabiko/domain'
 import type { TransactionStore } from '@yamabiko/firestore'
 import type { HistoryPage, MailContent, MailMetadata } from './gmail'
 
@@ -22,6 +22,11 @@ const budgetSchema = z.object({
   pageAttempts: z.number().int().min(0).max(576),
   historyEvents: z.number().int().min(0).max(2000),
   candidateAttempts: z.number().int().min(0).max(1000),
+})
+const aiUsageSchema = z.object({
+  attempts: z.number().int().min(0).max(100),
+  promptTokens: z.number().int().min(0),
+  outputTokens: z.number().int().min(0),
 })
 export class SyncStore {
   constructor(
@@ -125,11 +130,75 @@ export class SyncStore {
       return true
     })
   }
+  async reserveClassificationAttempt(messageId: string, dailyLimit: number) {
+    z.number().int().min(1).max(100).parse(dailyLimit)
+    return this.db.run(async (tx) => {
+      const reservation = z
+        .record(z.string(), z.unknown())
+        .parse(await tx.get(`inboundReservations/${messageId}`))
+      if (reservation.aiState === 'ATTEMPTED') return 'UNKNOWN' as const
+      if (reservation.aiState === 'FAILED') return 'PREVIOUS_FAILURE' as const
+      if (reservation.aiState === 'COMPLETED') return 'UNKNOWN' as const
+
+      const dayKey = getJstDayKey(this.now())
+      const control = z
+        .object({
+          state: z.enum(['RUNNING', 'LIMIT_REACHED', 'PAUSED']),
+          dayKey: z.string(),
+        })
+        .parse(await tx.get('processingControl/inbound'))
+      if (
+        control.state === 'PAUSED' ||
+        control.dayKey > dayKey ||
+        (control.state === 'LIMIT_REACHED' && control.dayKey !== dayKey)
+      )
+        return 'PAUSED' as const
+      const markerRaw = await tx.get('workerState/aiBudget')
+      const marker =
+        markerRaw === null
+          ? null
+          : z
+              .object({ dayKey: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) })
+              .parse(markerRaw)
+      if (marker && marker.dayKey > dayKey)
+        throw new Error('CLOCK_MOVED_BACKWARDS')
+      const usageRaw = await tx.get(`dailyAiUsage/${dayKey}`)
+      if (marker?.dayKey === dayKey && usageRaw === null)
+        throw new Error('AI_USAGE_MISSING')
+      const usage = aiUsageSchema.parse(
+        usageRaw ?? {
+          attempts: 0,
+          promptTokens: 0,
+          outputTokens: 0,
+        },
+      )
+      if (usage.attempts >= dailyLimit) return 'BUDGET_EXHAUSTED' as const
+
+      tx.set('workerState/aiBudget', { dayKey })
+      tx.set(`dailyAiUsage/${dayKey}`, {
+        ...usage,
+        attempts: usage.attempts + 1,
+      })
+      tx.set(`inboundReservations/${messageId}`, {
+        ...reservation,
+        aiState: 'ATTEMPTED',
+        aiDayKey: dayKey,
+      })
+      return 'RESERVED' as const
+    })
+  }
   async saveMessage(
     meta: MailMetadata,
     content: MailContent,
     excluded: boolean,
     suppressAutoReply: boolean,
+    classification: Classification | null = null,
+    reviewReasons: string[] = [],
+    aiUsage: {
+      promptTokens: number | null
+      outputTokens: number | null
+    } | null = null,
+    aiAttemptState: 'COMPLETED' | 'FAILED' | 'UNKNOWN' | null = null,
   ) {
     return this.db.run(async (tx) => {
       const existing = await tx.get(`messages/${meta.id}`)
@@ -142,8 +211,45 @@ export class SyncStore {
           ? null
           : z.record(z.string(), z.unknown()).parse(inquiryRaw)
       if (existing) return
+      const aiDayKey =
+        aiUsage && reservation.aiDayKey
+          ? z
+              .string()
+              .regex(/^\d{4}-\d{2}-\d{2}$/)
+              .parse(reservation.aiDayKey)
+          : null
+      const dailyAiUsage =
+        aiDayKey && !excluded
+          ? aiUsageSchema.parse(await tx.get(`dailyAiUsage/${aiDayKey}`))
+          : null
       const receivedAt = z.coerce.date().parse(Number(meta.internalDate))
       const now = this.now()
+      const messageNeedsReview =
+        !excluded &&
+        (!classification || reviewReasons.length > 0 || suppressAutoReply)
+      const previousReviewReasons =
+        inquiry?.needsReview === true && Array.isArray(inquiry.reviewReasons)
+          ? inquiry.reviewReasons.filter(
+              (reason): reason is string => typeof reason === 'string',
+            )
+          : []
+      const currentReviewReasons = messageNeedsReview
+        ? [
+            ...reviewReasons,
+            ...(!classification && reviewReasons.length === 0
+              ? [content.reviewReason]
+              : []),
+            ...(suppressAutoReply ? ['BACKLOG_IMPORT'] : []),
+          ]
+        : []
+      const combinedReviewReasons = [
+        ...new Set([...previousReviewReasons, ...currentReviewReasons]),
+      ]
+      const messageReviewReason =
+        currentReviewReasons[0] ??
+        (excluded || content.reviewReason !== 'AI_NOT_CONNECTED'
+          ? content.reviewReason
+          : null)
       tx.set(
         `messages/${meta.id}`,
         {
@@ -152,8 +258,15 @@ export class SyncStore {
           internalDate: receivedAt,
           textBody: content.textBody,
           subject: content.subject,
-          processingState: excluded ? 'EXCLUDED' : 'REVIEW_REQUIRED',
-          reviewReason: content.reviewReason,
+          processingState: excluded
+            ? 'EXCLUDED'
+            : messageNeedsReview
+              ? 'REVIEW_REQUIRED'
+              : 'CLASSIFIED',
+          reviewReason: messageReviewReason,
+          reviewReasons: currentReviewReasons,
+          aiResult: classification,
+          aiUsage,
           suppressAutoReply,
           schemaVersion: 1,
         },
@@ -161,28 +274,52 @@ export class SyncStore {
       )
       tx.set(`inboundReservations/${meta.id}`, {
         ...reservation,
-        state: excluded ? 'EXCLUDED' : 'REVIEW_REQUIRED',
+        state: excluded
+          ? 'EXCLUDED'
+          : messageNeedsReview
+            ? 'REVIEW_REQUIRED'
+            : 'COMPLETED',
+        ...(aiAttemptState ? { aiState: aiAttemptState } : {}),
         completedAt: now,
       })
       if (excluded) return
+      if (aiUsage && dailyAiUsage && aiDayKey) {
+        tx.set(`dailyAiUsage/${aiDayKey}`, {
+          ...dailyAiUsage,
+          promptTokens: dailyAiUsage.promptTokens + (aiUsage.promptTokens ?? 0),
+          outputTokens: dailyAiUsage.outputTokens + (aiUsage.outputTokens ?? 0),
+        })
+      }
       const lastInboundAt =
         inquiry?.lastInboundAt instanceof Date &&
         inquiry.lastInboundAt > receivedAt
           ? inquiry.lastInboundAt
           : receivedAt
+      const needsReview = inquiry?.needsReview === true || messageNeedsReview
       tx.set(`inquiries/${meta.threadId}`, {
         ...inquiry,
         subject: inquiry?.subject ?? content.subject,
+        senderName: classification?.senderName ?? inquiry?.senderName ?? null,
         firstReceivedAt: inquiry?.firstReceivedAt ?? receivedAt,
         lastInboundAt,
         status: 'NEW',
-        category: inquiry?.category ?? 'UNKNOWN',
-        needsReview: true,
-        needsReviewSince: now,
-        reviewReasons: [
-          content.reviewReason,
-          ...(suppressAutoReply ? ['BACKLOG_IMPORT'] : []),
-        ],
+        category:
+          typeof inquiry?.category === 'string' &&
+          inquiry.category !== 'UNKNOWN'
+            ? inquiry.category
+            : (classification?.category ?? inquiry?.category ?? 'UNKNOWN'),
+        aiCategory: classification?.category ?? inquiry?.aiCategory ?? null,
+        aiConfidence:
+          classification?.confidence ?? inquiry?.aiConfidence ?? null,
+        summary: classification?.summary ?? inquiry?.summary ?? '',
+        needsReview,
+        needsReviewSince: needsReview
+          ? inquiry?.needsReview === true &&
+            inquiry.needsReviewSince instanceof Date
+            ? inquiry.needsReviewSince
+            : now
+          : null,
+        reviewReasons: [...combinedReviewReasons],
         assigneeUid: inquiry?.assigneeUid ?? null,
         autoReplyState: inquiry?.autoReplyState ?? 'NOT_REQUESTED',
         version:

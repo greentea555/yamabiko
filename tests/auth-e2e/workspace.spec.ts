@@ -26,7 +26,29 @@ test('Googleログイン・UID初回紐付け・再開依頼・権限失効', as
       displayName: '架空の管理者',
       version: 1,
     })
-    await setDoc(doc(db, 'inquiries/one'), { subject: '架空の問い合わせ' })
+    await setDoc(doc(db, 'inquiries/one'), {
+      subject: '架空の問い合わせ',
+      senderName: '架空の送信者',
+      senderEmail: 'sender@example.com',
+      category: 'QUESTION',
+      status: 'NEW',
+      summary: '架空の要約',
+      firstReceivedAt: new Date('2026-12-01T01:00:00Z'),
+    })
+    await setDoc(doc(db, 'messages/received'), {
+      inquiryId: 'one',
+      direction: 'INBOUND',
+      subject: '問い合わせの件名',
+      textBody: '最初の架空本文',
+      internalDate: new Date('2026-12-01T01:00:00Z'),
+    })
+    await setDoc(doc(db, 'messages/sent'), {
+      inquiryId: 'one',
+      direction: 'OUTBOUND',
+      subject: '問い合わせの件名',
+      textBody: '返信の架空本文',
+      internalDate: new Date('2026-12-01T02:00:00Z'),
+    })
     const status = {
       state: 'PAUSED',
       reservedCount: 30,
@@ -50,6 +72,16 @@ test('Googleログイン・UID初回紐付け・再開依頼・権限失効', as
     await expect(
       page.getByText('架空の問い合わせ', { exact: true }),
     ).toBeVisible()
+    await page.getByRole('button', { name: /架空の問い合わせ/ }).click()
+    await expect(
+      page.getByRole('heading', { name: 'メールのやり取り' }),
+    ).toBeVisible()
+    await expect(page.getByText('最初の架空本文')).toBeVisible()
+    await expect(page.getByText('返信の架空本文')).toBeVisible()
+    const messages = page.locator('ol > li')
+    await expect(messages).toHaveCount(2)
+    await expect(messages.nth(0).locator('strong')).toHaveText('受信')
+    await expect(messages.nth(1).locator('strong')).toHaveText('送信')
     await page.getByLabel('再開理由').fill('ローカル試験で確認済み')
     await page.getByRole('button', { name: '再開を依頼' }).click()
     await expect(page.getByRole('alert')).toContainText('適用待ち')

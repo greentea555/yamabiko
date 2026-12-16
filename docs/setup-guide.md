@@ -1,6 +1,6 @@
 # はじめての環境セットアップ
 
-対象：yamabikoを初めて準備する管理者。確認日：2026-12-13。Firebase・Google Cloud・Apps Scriptの画面名は変更されることがあります。見つからない場合は、サービス名でコンソール内を検索してください。
+対象：yamabikoを初めて準備する管理者。確認日：2026-12-16。Firebase・Google Cloud・Apps Scriptの画面名は変更されることがあります。見つからない場合は、サービス名でコンソール内を検索してください。
 
 **今は1〜6章の環境準備を進めてください。7章以降はコードを配置して実接続を確認する段階です。** この文書を作成した時点では実アカウントでの接続試験は未実施です。AI・送信・月次集計は未実装。現在のワーカーはGmailの読み取りとFirestoreへの保存だけを行います。
 
@@ -49,14 +49,15 @@ Gitと[mise](https://mise.jdx.dev/getting-started.html)をインストールし�
 ```sh
 git clone https://github.com/greentea555/yamabiko.git
 cd yamabiko
-git switch feature/gmail-worker-and-setup-guide
+git switch main
+git pull --ff-only origin main
 mise install
 mise exec -- npm install --global pnpm@11.15.1
 mise exec -- pnpm install --frozen-lockfile
 mise exec -- pnpm check
 ```
 
-この機能がmainへ統合されるまでは上記featureブランチを使います。`mise install`はリポジトリ指定のNodeとJavaを導入します。Javaはローカル試験用で、GASへインストールするものではありません。
+セットアップ手順と読み取り専用Gmailワーカーはmainへ統合済みです。以後の開発ではmainから目的別のfeatureブランチを作成してください。`mise install`はリポジトリ指定のNodeとJavaを導入します。Javaはローカル試験用で、GASへインストールするものではありません。
 
 **完了の目安：** `pnpm check`がエラーなしで終了する。ローカル画面を見たい場合は`mise exec -- pnpm dev`を実行し、表示されたURLを開きます。終了はターミナルでCtrl+C。架空データとEmulatorでの練習は[ローカル開発手順](local-development.md)を参照してください。
 

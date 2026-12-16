@@ -39,6 +39,6 @@ git switch -c feature/project-foundation
 
 ライセンスは未選定。公開であることだけを根拠にMIT等を付与しない。
 
-## 現在の準備状況
+## 統合状況
 
-`feature/development-workflow`の運用文書・除外設定・PRテンプレートをコミット・push済み。続く`feature/project-foundation`に開発基盤とCI定義を追加。後者は前者のコミットを土台とする。GitHubのbranch protectionは未設定・未検証で、本書だけで強制されるものではない。push・PRで品質チェックを実行するが、自動マージ・デプロイはしない。
+2026-12-16時点で、PR #1（Gmail読み取りワーカー・セットアップ）とPR #2（問い合わせ履歴の読み取り画面）がmainへ統合済みです。mainを作業ブランチとして使わず、以後も目的別のfeatureブランチからPRを作成します。GitHubのbranch protectionは未設定・未検証で、本書だけで強制されるものではありません。push・PRで品質チェックを実行しますが、自動マージ・デプロイはしません。

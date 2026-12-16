@@ -50,7 +50,7 @@ GAS OAuth・実Gmail・本番FirestoreのPoCは未実施。履歴失効時の再
 
 受信枠の永続化は`InboundService`を使う。`getProcessingPermission`を外部処理直前に呼び、停止と保留分の自動返信抑止を再確認する。戻り値は自動返信の許可そのものではなく、分類・送信予算・最新権限等の検証が別途必要。
 
-このブランチは`feature/auth-and-inbound-persistence`の変更に依存する。mainへのマージ、本番設定、デプロイ、実メール送信は未実施。
+現行mainには認証・受信枠制御、読み取り専用Gmail同期、問い合わせ一覧とメール履歴の表示が統合済みです。担当・状態変更、メモ、返信、実アカウントPoC、本番設定・デプロイ・実メール送信は未実施です。
 
 ## Emulatorで管理画面を動かす
 

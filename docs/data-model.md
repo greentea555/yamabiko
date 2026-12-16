@@ -14,7 +14,7 @@ Firestoreに本文配列を無制限に積まず、メッセージを分離す�
 | `directory/{uid}` | displayName、active | 利用者管理と原子的に同期。個人メールは非公開 |
 | `adminControl/current` | activeAdminCount、version | 管理者変更時の整合性維持 |
 | `inquiries/{threadId}` | senderEmail、senderName、subject、category、aiCategory、summary、status、assigneeUid、firstReceivedAt、lastInboundAt、lastOutboundAt、firstResponseAt、needsReview、needsReviewSince、reviewReasons、autoReplyState、pendingSendId、version | GAS。担当者の更新可能項目を限定 |
-| `messages/{messageId}` | inquiryId、direction、internalDate、textBody、必要ヘッダー、aiResult、excludedReason、outboxId、templateVersion、processingState | GAS |
+| `messages/{messageId}` | inquiryId、direction、internalDate、textBody、aiResult、aiUsage、reviewReason、reviewReasons、excludedReason、outboxId、templateVersion、processingState | GAS |
 | `inquiries/{id}/notes/{uuid}` | authorUid、text、createdAt | 担当者は追加のみ、訂正は追記 |
 | `drafts/{uid_inquiryId}` | ownerUid、inquiryId、body、baseVersion、updatedAt | 本人 |
 | `leases/{inquiryId}` | ownerUid、expiresAt、baseVersion | 担当者の期限付き編集表示 |
@@ -26,8 +26,9 @@ Firestoreに本文配列を無制限に積まず、メッセージを分離す�
 | `settings/notifications` | recipients、conditions | 管理者のみ閲覧・更新 |
 | `workerState/sync` | historyId、pageCursor、lastCompleteSyncAt、workerHeartbeatAt、phase | GAS |
 | `processingControl/inbound` | state、reason、pauseEventId、version、dayKey、limitSnapshot、pausedAt、resumeAt、autoReplySuppressedUntil | GASのみ書込 |
-| `dailyUsage/{YYYY-MM-DD}` | inboundReserved、aiAttempts、outboundRecipientsReserved、discoveryCandidates、historyEvents | GASのみ書込 |
-| `inboundReservations/{messageId}` | dayKey、reservedAt、sourceReceivedAt、threadId、state、suppressAutoReply、attemptCount、nextAttemptAt | GASのみ書込 |
+| `dailyUsage/{YYYY-MM-DD}` | inboundReserved、outboundRecipientsReserved、discoveryCandidates、historyEvents | GASのみ書込 |
+| `dailyAiUsage/{YYYY-MM-DD}` | attempts、promptTokens、outputTokens | GASのみ書込。分類呼び出し前にattemptを原子的予約 |
+| `inboundReservations/{messageId}` | dayKey、reservedAt、sourceReceivedAt、threadId、state、suppressAutoReply、bodyAttempts、aiState、aiDayKey | GASのみ書込 |
 | `aiUsage/{YYYY-MM}` | reservedCost、settledCost、priceVersion、currencyAssumption | GASのみ書込 |
 | `aiAttempts/{attemptId}` | jobId、dayKey、monthKey、reservedCost、usage、state | GASのみ書込 |
 | `controlRequests/{uuid}` | actorUid、action、pauseEventId、expectedVersion、resumeMode、reason、state、createdAt | 管理者が作成、GASが反映 |
@@ -47,8 +48,9 @@ Firestoreに本文配列を無制限に積まず、メッセージを分離す�
 | 項目 | 値 |
 |---|---|
 | 問い合わせstatus | NEW、AUTO_REPLIED、IN_PROGRESS、WAITING、DONE、NO_ACTION |
-| reviewReasons例 | LOW_CONFIDENCE、AMBIGUOUS_CONTENT、MISSING_CONTEXT、AI_ERROR、INVALID_AI_OUTPUT、UNSAFE_RECIPIENT、TEMPLATE_NOT_READY、AI_BUDGET、BACKLOG_IMPORT |
+| reviewReasons例 | LOW_CONFIDENCE、AMBIGUOUS_CONTENT、MISSING_CONTEXT、AI_DISABLED、AI_ERROR、AI_RESULT_UNKNOWN、INVALID_AI_OUTPUT、AI_INPUT_TOO_LARGE、AI_BUDGET_EXHAUSTED、UNSAFE_RECIPIENT、TEMPLATE_NOT_READY、BACKLOG_IMPORT |
 | 受信予約state | RESERVED、PROCESSING、COMPLETED、EXCLUDED、REVIEW_REQUIRED |
+| AI分類試行state | ATTEMPTED、FAILED、UNKNOWN、COMPLETED。ATTEMPTEDの再開時は再呼び出しせず確認待ち |
 | 自動返信状態 | NOT_REQUESTED、QUEUED、HELD、SENT、FAILED、UNKNOWN、DRY_RUN、CANCELLED |
 | 送信依頼state | QUEUED、HELD、SENDING、SENT、FAILED、UNKNOWN、DRY_RUN、CANCELLED |
 | AIジョブstate | QUEUED、RUNNING、SUCCEEDED、FAILED、BUDGET_BLOCKED、CANCELLED |
@@ -123,7 +125,18 @@ RESTは[batchGet](https://firebase.google.com/docs/firestore/reference/rest/v1/p
 - `workerState/sync`：historyId、pageToken、pending（ids/index/historyId/nextPageToken）、version、budgetDay。ページ取得後にpendingを保存し、各候補の保存後にindexを進める。ページ完了時だけ履歴チェックポイントを進める。
 - `discoveryUsage/{JST日付}`：pageAttempts（最大576）、historyEvents（最大2000、各回25を事前予約し成功時だけ実件数へ精算）、candidateAttempts（最大1000）。失敗時の履歴予約とAPI呼出し回数は返却しない。受信30通とは別の探索上限。
 - `inboundReservations/{messageId}`：bodyAttempts（最大2）、state、completedAtを追加。保存済みメッセージは本文取得せず次へ進む。
-- `messages/{messageId}`：inquiryId、direction、internalDate、subject、textBody、processingState、reviewReason、suppressAutoReply、schemaVersion。メールヘッダーの送信先解析、AI結果は次段階。
-- `inquiries/{threadId}`：追加受信でNEW・needsReviewへ戻し、担当者と既存自動返信状態を維持。現段階ではカテゴリUNKNOWNで作成し、AI未接続を明示する。
+- `messages/{messageId}`：inquiryId、direction、internalDate、subject、textBody、processingState、reviewReason、aiResult、aiUsage、suppressAutoReply、schemaVersion。AI結果はZod schemaで検証して保存する。
+- `inquiries/{threadId}`：追加受信でNEW・needsReviewへ戻し、担当者と既存自動返信状態を維持。分類成功時はaiCategoryとsummaryを保存し、手動カテゴリが未設定/UNKNOWNの場合だけcategoryを補完する。
 
 本文の単一フィールドindexは無効にする。初期化関数はcreateOnlyのトランザクションで制御・枠・同期位置・初期管理者を作り、既存環境を0へ戻さない。
+
+## Gemini受信分類の実装（2026-12-16）
+
+- GASからVertex AI `generateContent`をOAuth/IAMで呼び出す。`GEMINI_ENABLED`の既定値はfalse。モデルID、location、確信度しきい値はGAS Script Propertiesから取得する。
+- 入力は件名とplain text本文に限定し、2500 Unicode code pointを超える本文は呼び出さず確認待ちにする。応答はresponseSchemaとdomain Zod schemaの両方で検証する。
+- `dailyAiUsage/{YYYY-MM-DD}`でattemptを呼び出し前に予約する。失敗も枠を消費し、prompt/output token usageは結果保存時に加算する。結果不明の`aiState=ATTEMPTED`は再呼び出しせず確認待ちへ進める。
+- 分類結果は`messages.aiResult`と`inquiries.aiCategory`に保存する。AIカテゴリは手動カテゴリを上書きしない。確信度不足、曖昧さ、API障害、利用枠超過は`needsReview`を維持する。
+
+Vertex AIの実API・IAM・課金は未確認。本節は実装コードとEmulator/mock試験の範囲であり、本番呼び出しの検証完了を意味しない。
+
+`workerState/aiBudget.dayKey`はAI枠を最後に予約したJST日付。初回または新しい日だけ日次枠を作成し、使用中の日次カウンタが欠損した場合は0として再開せず停止する。AI予約トランザクションでも現在の受信停止状態を再確認する。

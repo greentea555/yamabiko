@@ -6,6 +6,7 @@ import {
   type HttpTransport,
 } from '@yamabiko/firestore'
 import { GmailReader } from './gmail'
+import { VertexGemini } from './gemini'
 import { SyncStore } from './sync-store'
 import { executeWorker } from './worker'
 
@@ -14,6 +15,20 @@ const configSchema = z.object({
   DRY_RUN: z.literal('true'),
   GCP_PROJECT_ID: z.string().regex(/^[a-z][a-z0-9-]{4,62}$/),
   ORGANIZATION_EMAIL: z.email(),
+  GEMINI_ENABLED: z.enum(['true', 'false']).default('false'),
+  GEMINI_MODEL_ID: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9.-]{0,127}$/)
+    .default('gemini-3.1-flash-lite'),
+  GEMINI_LOCATION: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]{0,62}$/)
+    .default('global'),
+  GEMINI_MIN_CONFIDENCE: z.coerce
+    .number()
+    .min(0)
+    .max(1)
+    .default(DEFAULTS.minConfidence),
 })
 export function readRuntimeConfig(properties: Record<string, string>) {
   const config = configSchema.parse(properties)
@@ -55,9 +70,10 @@ export function createRuntime(properties: Record<string, string>) {
       'UTF-8',
     ),
   )
+  const gemini = new VertexGemini(config.GCP_PROJECT_ID, transport, token)
   const inbound = new InboundService(store, now)
   const sync = new SyncStore(store, now)
-  return { config, store, gmail, inbound, sync, now, transport, token }
+  return { config, store, gmail, gemini, inbound, sync, now, transport, token }
 }
 
 export async function runIngestion(properties: Record<string, string>) {
@@ -92,6 +108,10 @@ export async function runIngestion(properties: Record<string, string>) {
   return executeWorker({
     ...runtime,
     organizationEmail: runtime.config.ORGANIZATION_EMAIL,
+    geminiEnabled: runtime.config.GEMINI_ENABLED === 'true',
+    modelId: runtime.config.GEMINI_MODEL_ID,
+    location: runtime.config.GEMINI_LOCATION,
+    minConfidence: runtime.config.GEMINI_MIN_CONFIDENCE,
   })
 }
 
@@ -183,5 +203,13 @@ export async function checkEnvironment(properties: Record<string, string>) {
   const initialized = await runtime.store.run(
     async (tx) => (await tx.get('settings/automation')) !== null,
   )
-  return { state: 'CONNECTED', mailboxMatches: true, initialized, dryRun: true }
+  return {
+    state: 'CONNECTED',
+    mailboxMatches: true,
+    initialized,
+    dryRun: true,
+    geminiEnabled: runtime.config.GEMINI_ENABLED === 'true',
+    modelId: runtime.config.GEMINI_MODEL_ID,
+    location: runtime.config.GEMINI_LOCATION,
+  }
 }

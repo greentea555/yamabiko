@@ -41,6 +41,17 @@ test('Googleログイン・UID初回紐付け・再開依頼・権限失効', as
       subject: '問い合わせの件名',
       textBody: '最初の架空本文',
       internalDate: new Date('2026-12-01T01:00:00Z'),
+      aiResult: {
+        category: 'JOIN',
+        confidence: 0.96,
+        summary: '登山初心者で入会を希望している',
+        senderName: null,
+        requiresHumanReview: false,
+        reason: '本文に入会希望が明記されています',
+      },
+      aiUsage: { promptTokens: 120, outputTokens: 40 },
+      reviewReason: null,
+      reviewReasons: [],
     })
     await setDoc(doc(db, 'messages/sent'), {
       inquiryId: 'one',
@@ -78,6 +89,9 @@ test('Googleログイン・UID初回紐付け・再開依頼・権限失効', as
     ).toBeVisible()
     await expect(page.getByText('最初の架空本文')).toBeVisible()
     await expect(page.getByText('返信の架空本文')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'AI分類' })).toBeVisible()
+    await expect(page.getByText('分類：JOIN')).toBeVisible()
+    await expect(page.getByText('確信度：96%')).toBeVisible()
     const messages = page.locator('ol > li')
     await expect(messages).toHaveCount(2)
     await expect(messages.nth(0).locator('strong')).toHaveText('受信')

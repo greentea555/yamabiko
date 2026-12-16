@@ -58,13 +58,13 @@ Rulesは型、サイズ、許容フィールド、変更差分、列挙値、ser
 
 ### GAS → Google API
 
-GASは山の会アカウントの`ScriptApp.getOAuthToken()`を利用し、Firestore RESTはIAM経由で実行する。本人にFirestoreデータ操作とAI推論の必要権限を付与する。一般担当者へIAM・GAS編集権限は与えない。
+GASは山の会アカウントの`ScriptApp.getOAuthToken()`を利用し、Firestore RESTはIAM経由で実行する。Gemini分類は同じトークンでVertex AI `generateContent`を呼び出す。Vertex AI APIを有効化し、実行者へ`aiplatform.endpoints.predict`を含む`roles/aiplatform.user`を付与する。manifestの`cloud-platform` scope追加後はGAS実行者の再認可が必要。一般担当者へIAM・GAS編集権限は与えない。
 
 IAMアクセスはブラウザのRulesとは別の権限経路であるため、GAS側で依頼者の現在の権限・bodyサイズ・元スレッド・宛先・予算を再検証する。トランザクションのコールバックにGmail送信やAI呼出しを入れない。
 
 実行時にGmail profileのメールアドレスと団体設定を照合し、不一致なら送信停止。メールアドレス設定変更だけで別の送信元を使える仕様にしない。インストール型トリガーは作成者の権限で実行されるため、山の会アカウント本人が作成する。[GASトリガー](https://developers.google.com/apps-script/guides/triggers/installable)
 
-OAuth scopesとIAM rolesはPoCで最小構成を確認し固定する。Gmail modify、datastore、cloud-platform、external_request等を候補とする。秘密鍵やrefresh tokenをフロントやGitへ保存しない。API設定やDRY_RUNなどの運用設定はGAS Script Properties、一般の業務設定はFirestoreに分離する。
+OAuth scopesとIAM rolesはPoCで最小構成を確認し固定する。Gmailはreadonly、Firestoreはdatastore、Geminiはcloud-platform、HTTP呼出しはexternal_requestを使う。GAS Script Propertiesの`GEMINI_ENABLED`は初期falseで、モデルID・locationも同じ場所で設定する。秘密鍵やrefresh tokenをフロントやGitへ保存しない。API設定やDRY_RUNなどの運用設定はGAS Script Properties、一般の業務設定はFirestoreに分離する。
 
 Gmailを認可するのは山の会本人のみ。Firebaseログイン利用者全員にGmail scopeを要求しない。OAuth Testing状態のトークン有効期限、Personal mode等の適用は実プロジェクトで検証する。未検証のまま「審査不要・認証は永久」と記載しない。[OAuth制約](https://developers.google.com/identity/protocols/oauth2)
 

@@ -2,7 +2,7 @@
 
 対象：yamabikoを初めて準備する管理者。確認日：2026-12-16。Firebase・Google Cloud・Apps Scriptの画面名は変更されることがあります。見つからない場合は、サービス名でコンソール内を検索してください。
 
-**今は1〜6章の環境準備を進めてください。7章以降はコードを配置して実接続を確認する段階です。** この文書を作成した時点では実アカウントでの接続試験は未実施です。AI・送信・月次集計は未実装。現在のワーカーはGmailの読み取りとFirestoreへの保存だけを行います。
+**今は1〜6章の環境準備を進めてください。7章以降はコードを配置して実接続を確認する段階です。** ユーザー報告ではGCP上の受信から管理画面表示まで確認済みです。Gemini分類コードは実装済みですが、実API呼び出しは未確認で初期無効です。AI文案・送信・月次集計は未実装です。
 
 ## 1. 全体像と準備するもの
 
@@ -113,12 +113,13 @@ Cloud Console上部で対象プロジェクトIDを確認し、「APIとサー�
 |---|---|
 | Cloud Firestore API (`firestore.googleapis.com`) | GASからデータを保存。既に有効なら変更不要 |
 | Gmail API (`gmail.googleapis.com`) | 団体アカウントの受信を読む |
+| Vertex AI API (`aiplatform.googleapis.com`) | Gemini分類を有効にする場合のみ。呼び出しは従量課金 |
 
-今回の手動配置ではApps Script API、Cloud Functions、Cloud Run、Storageは不要です。Gemini / Vertex AIの有効化・モデル・権限・課金設定はAI実装時の別手順とし、今はキーを作成しません。
+今回の構成ではApps Script API、Cloud Functions、Cloud Run、Storageは不要です。Gemini分類を使う場合はVertex AI APIを有効にします。API keyは作成せず、GAS実行者のOAuth tokenで呼び出します。
 
 ### GAS実行者の権限
 
-「IAMと管理」→「IAM」→「アクセスを許可」で、団体アカウントにデータ操作用の**Cloud Datastore User (`roles/datastore.user`)**を付与します。GASのプロジェクト関連付けには、その設定作業を行うアカウントのCloudプロジェクト編集権限も必要です。団体アカウントが既にプロジェクト所有者の場合はその権限が包含されていますが、運用時の権限範囲を見直してください。
+「IAMと管理」→「IAM」→「アクセスを許可」で、団体アカウントにFirestore用の**Cloud Datastore User (`roles/datastore.user`)**を付与します。Geminiを有効化する場合のみ、Vertex AI推論用の**Vertex AI User (`roles/aiplatform.user`)**も付与します。GASのプロジェクト関連付けには、その設定作業を行うアカウントのCloudプロジェクト編集権限も必要です。団体アカウントが既にプロジェクト所有者の場合はその権限が包含されていますが、運用時の権限範囲を見直してください。
 
 一般担当者にはCloudのOwner/EditorやGAS編集権限を付けません。Web利用者は許可リスト、GASはOAuthとIAMを使う別経路です。[Firestore IAM](https://firebase.google.com/docs/firestore/security/iam)
 
@@ -166,7 +167,7 @@ mise exec -- pnpm --filter @yamabiko/gas build
 2. `apps/gas/dist/appsscript.json`の内容で、GASの`appsscript.json`を置き換えて保存します。
 3. GASエディタ上部の関数一覧に`checkEnvironment`、`initializeStorage`、`runWorker`が出ることを確認します。
 
-manifestのscopeはGmail読み取り専用、Firestoreアクセス、外部HTTP通信です。Gmail送信・変更scopeは含めていません。claspによる自動配置はこのマニュアルの必須手順にしていません。
+manifestのscopeはGmail読み取り専用、Firestoreアクセス、外部HTTP通信、Vertex AI用`cloud-platform`です。Vertex scope追加後は団体アカウントで再認可してください。Gmail送信・変更scopeは含めていません。claspによる自動配置はこのマニュアルの必須手順にしていません。
 
 ## 8. Script Propertiesを設定し、初期化する
 
@@ -180,8 +181,12 @@ GASの「プロジェクトの設定」→「スクリプト プロパティ」�
 | ORGANIZATION_EMAIL | 実際に問い合わせを受信する団体メール |
 | INITIAL_ADMIN_EMAIL | 管理画面の最初の管理者のGoogleメール |
 | INITIAL_ADMIN_NAME | 管理画面で使う表示名 |
+| GEMINI_ENABLED | `false`（初期値）。AI分類を明示的に使う場合だけ`true` |
+| GEMINI_MODEL_ID | `gemini-3.1-flash-lite` |
+| GEMINI_LOCATION | `global` |
+| GEMINI_MIN_CONFIDENCE | `0.9` |
 
-DRY_RUN=trueでも、ingestは**実メールを読み、Firestoreに本文を保存**します。送信をしないという意味で、完全な無副作用モードではありません。架空データだけで練習する場合はローカルEmulatorを使います。
+DRY_RUN=trueでも、ingestは**実メールを読み、Firestoreに本文を保存**します。また、GEMINI_ENABLED=trueならGeminiの実APIを呼び出し、従量課金が発生します。DRY_RUNはAI呼び出しを止めません。Geminiの有効化はVertex API・IAM・予算通知を確認し、管理下テストメールで実行するときだけ行ってください。架空データだけで練習する場合はローカルEmulatorを使います。
 
 1. `checkEnvironment`を選び「実行」。認可画面では団体アカウントを選び、作成したアプリとscopeを確認して認可します。未確認アプリ画面が出た場合は、プロジェクト・作成者・scopeが自分のものか確認し、不明なら進めずOAuth設定を見直します。
 2. 実行ログの結果が`CONNECTED`、`mailboxMatches:true`になることを確認します。初期化前は`initialized:false`で正常です。
@@ -218,7 +223,7 @@ mise exec -- pnpm exec firebase deploy --only hosting --project "$YAMABIKO_PROJE
 
 1. 初期化後に届いたメールを対象に、団体アカウントで`runWorker`を手動実行します。
 2. 実行ログが`ERROR`ではなく、`completed`が増えていることを確認します。`YIELDED`は上限付きの1回の実行が終わった結果で、失敗とは限りません。
-3. 管理画面に件名が表示され、Firestoreの`messages`に`REVIEW_REQUIRED`、予約数が1件増えていることを確認します。AI分類・返信は行いません。
+3. 初期設定のGemini無効状態では管理画面に件名が表示され、Firestoreの`messages`は`REVIEW_REQUIRED`になります。AIを有効にした管理下テストでは、分類結果・要約または確認理由が表示されることも確認します。いずれの場合も自動返信・手動返信は行いません。
 4. 同じメールしかない状態で再実行し、予約数が増えないことを確認します。
 5. 接続試験結果（日時・成功した項目・残るエラーコード）を非公開の運用記録へ残します。実本文やtokenはログに貼りません。
 
@@ -227,6 +232,20 @@ mise exec -- pnpm exec firebase deploy --only hosting --project "$YAMABIKO_PROJE
 通常の反映は30分以内を目標としますが、上限や権限の判定を30分遅らせることはありません。30通到達後の日跨ぎ・31通目の検出では停止を維持します。管理者が理由付きで再開依頼を保存すると、ワーカーが最大5件ずつ確認して適用します。当日30通使用済みなら再開しても追加枠は作れません。
 
 **止め方：** トリガーを削除するか、Script PropertiesのWORKER_MODEを`mock`にします。進行中の1回は即時キャンセルされない場合があります。Gmailの受信そのものは止まりません。カウンタ・予約・historyIdを手動で0や最新値へ書き換えて復旧しないでください。
+
+### 既存の受信環境へGemini分類だけを追加する
+
+受信と画面表示が動いている環境では、`initializeStorage`を再実行しません。
+
+1. 既存の`runWorker`トリガーを一時停止し、現在のScript Propertiesを非公開の運用記録で確認します。
+2. 同じCloudプロジェクトでVertex AI APIを有効化し、団体アカウントのVertex AI User権限を確認します。
+3. 今回のブランチをビルドし、GASのCode.gsとappsscript.jsonを更新します。画面の分類表示も使う場合はWebを再ビルド・配置します。
+4. `GEMINI_ENABLED=false`のまま団体アカウントで`checkEnvironment`を実行し、追加scopeを再認可します。この関数はGeminiの実API疎通試験ではありません。
+5. 管理下のテスト時だけ`GEMINI_ENABLED=true`にし、新しい架空の問い合わせメールを1通受信して`runWorker`を手動実行します。既存の保存済みメールは自動で再分類されません。
+6. 問い合わせのカテゴリ・要約と、メール詳細のAI判定を確認します。曖昧な内容は確認待ちになること、`dailyAiUsage`のattemptsが1回増えること、再実行で同じメールのAIを再呼出ししないことを確認します。
+7. 失敗時は`GEMINI_ENABLED=false`に戻し、表示された確認理由とAPI/IAM設定を確認します。確認できた設定で5分トリガーを再開します。メール送信機能はまだありません。
+
+AI無効中やエラー時に保存したメールの手動再分類機能は未実装です。再試験は新規テストメールを使い、既存の予約やメッセージを削除して再呼出しさせないでください。
 
 ## 11. よくあるつまずき
 

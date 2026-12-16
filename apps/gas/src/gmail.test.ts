@@ -78,7 +78,13 @@ it('DRY_RUN未設定・無効値・demoプロジェクトでは実接続しな�
     GCP_PROJECT_ID: 'yamabiko-test',
     ORGANIZATION_EMAIL: 'club@example.com',
   }
-  expect(readRuntimeConfig(config)).toEqual(config)
+  expect(readRuntimeConfig(config)).toMatchObject({
+    ...config,
+    GEMINI_ENABLED: 'false',
+    GEMINI_MODEL_ID: 'gemini-3.1-flash-lite',
+    GEMINI_LOCATION: 'global',
+    GEMINI_MIN_CONFIDENCE: 0.9,
+  })
   expect(() => readRuntimeConfig({ ...config, DRY_RUN: 'false' })).toThrow()
   expect(() =>
     readRuntimeConfig({ ...config, GCP_PROJECT_ID: 'demo-yamabiko' }),

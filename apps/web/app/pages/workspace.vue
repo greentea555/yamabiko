@@ -18,6 +18,18 @@ const {
 } = useWorkspace()
 const reason = ref('')
 const resumeMode = ref<'BACKLOG' | 'SKIP'>('BACKLOG')
+const reviewReasonLabels: Record<string, string> = {
+  AI_DISABLED: 'AI分類が無効です',
+  AI_ERROR: 'AI処理に失敗しました',
+  AI_BUDGET_EXHAUSTED: 'AI利用上限に達しました',
+  AI_INPUT_TOO_LARGE: '本文がAI判定の上限を超えています',
+  AI_RESULT_UNKNOWN: 'AIの結果を確定できませんでした',
+  INVALID_AI_OUTPUT: 'AIの回答形式を確認してください',
+  LOW_CONFIDENCE: '判定の確信度が低いため確認が必要です',
+  HUMAN_REVIEW_REQUESTED: 'AIが担当者の確認を求めています',
+  AMBIGUOUS_CONTENT: '内容が曖昧なため確認が必要です',
+  BACKLOG_IMPORT: '保留メールとして取り込まれました',
+}
 const formatDate = (date: Date | null) =>
   date
     ? new Intl.DateTimeFormat('ja-JP', {
@@ -98,6 +110,9 @@ const formatDate = (date: Date | null) =>
                   <span v-if="entry.category">／{{ entry.category }}</span>
                   <span v-if="entry.status">／{{ entry.status }}</span>
                 </span>
+                <span v-if="entry.needsReview" class="mt-2 block font-medium">
+                  確認が必要
+                </span>
                 <span v-if="entry.summary" class="mt-2 block text-sm">
                   {{ entry.summary }}
                 </span>
@@ -136,6 +151,27 @@ const formatDate = (date: Date | null) =>
                 </p>
                 <p class="mt-3 whitespace-pre-wrap break-words">
                   {{ message.textBody || '本文なし' }}
+                </p>
+                <section
+                  v-if="message.aiResult"
+                  class="mt-4 space-y-1 border-t pt-3 text-sm"
+                >
+                  <h4 class="font-semibold">AI分類</h4>
+                  <p>分類：{{ message.aiResult.category }}</p>
+                  <p>
+                    確信度：{{ Math.round(message.aiResult.confidence * 100) }}%
+                  </p>
+                  <p>要約：{{ message.aiResult.summary }}</p>
+                  <p v-if="message.aiResult.senderName">
+                    氏名：{{ message.aiResult.senderName }}
+                  </p>
+                  <p>判定理由：{{ message.aiResult.reason }}</p>
+                </section>
+                <p v-if="message.reviewReason" class="mt-3 text-sm font-medium">
+                  要確認：{{
+                    reviewReasonLabels[message.reviewReason] ??
+                    message.reviewReason
+                  }}
                 </p>
               </li>
             </ol>

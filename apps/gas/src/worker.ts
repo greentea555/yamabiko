@@ -1,4 +1,10 @@
+import {
+  DEFAULTS,
+  reviewClassification,
+  type Classification,
+} from '@yamabiko/domain'
 import type { InboundService } from '@yamabiko/firestore'
+import { GeminiError, type GeminiPort } from './gemini'
 import { GmailError, type GmailPort } from './gmail'
 import type { SyncStore } from './sync-store'
 
@@ -8,6 +14,11 @@ export async function executeWorker(input: {
   sync: SyncStore
   organizationEmail: string
   now: () => Date
+  geminiEnabled?: boolean
+  gemini?: GeminiPort
+  modelId?: string
+  location?: string
+  minConfidence?: number
 }) {
   const { gmail, inbound, sync, now } = input
   const start = now().getTime()
@@ -116,11 +127,76 @@ export async function executeWorker(input: {
             reviewReason: 'BODY_ATTEMPTS_EXHAUSTED',
           }
         : await gmail.content(messageId)
+    let suppressAutoReply = permission.suppressAutoReply
+    let classification: Classification | null = null
+    let reviewReasons: string[] = []
+    let aiUsage: {
+      promptTokens: number | null
+      outputTokens: number | null
+    } | null = null
+    let aiAttemptState: 'COMPLETED' | 'FAILED' | 'UNKNOWN' | null = null
+    if (!excluded && content.reviewReason === 'AI_NOT_CONNECTED') {
+      if (!input.geminiEnabled || !input.gemini) {
+        reviewReasons = ['AI_DISABLED']
+      } else if (
+        [...content.textBody].length > DEFAULTS.classificationMaxInputCodePoints
+      ) {
+        reviewReasons = ['AI_INPUT_TOO_LARGE']
+      } else {
+        const latestPermission =
+          await inbound.getProcessingPermission(messageId)
+        if (!latestPermission.allowed)
+          return { state: 'PAUSED', completed, pages }
+        suppressAutoReply ||= latestPermission.suppressAutoReply
+        const attempt = await sync.reserveClassificationAttempt(
+          messageId,
+          DEFAULTS.dailyAiAttempts,
+        )
+        if (attempt === 'PAUSED') return { state: 'PAUSED', completed, pages }
+        if (attempt === 'BUDGET_EXHAUSTED') {
+          reviewReasons = ['AI_BUDGET_EXHAUSTED']
+        } else if (attempt === 'UNKNOWN' || attempt === 'PREVIOUS_FAILURE') {
+          reviewReasons = ['AI_RESULT_UNKNOWN']
+          aiAttemptState = 'UNKNOWN'
+        } else {
+          try {
+            const result = await input.gemini.classify({
+              subject: content.subject,
+              textBody: content.textBody,
+              modelId: input.modelId ?? 'gemini-3.1-flash-lite',
+              location: input.location ?? 'global',
+            })
+            const review = reviewClassification(
+              result.classification,
+              input.minConfidence ?? DEFAULTS.minConfidence,
+            )
+            classification = review.classification
+            reviewReasons = review.reasons
+            aiUsage = result.usage
+            aiAttemptState = 'COMPLETED'
+          } catch (error) {
+            reviewReasons = [
+              error instanceof GeminiError &&
+              error.code === 'GEMINI_INVALID_RESPONSE'
+                ? 'INVALID_AI_OUTPUT'
+                : 'AI_ERROR',
+            ]
+            aiAttemptState = 'FAILED'
+          }
+        }
+      }
+    } else if (!excluded) {
+      reviewReasons = [content.reviewReason]
+    }
     await sync.saveMessage(
       meta,
       content,
       excluded,
-      permission.suppressAutoReply,
+      suppressAutoReply,
+      classification,
+      reviewReasons,
+      aiUsage,
+      aiAttemptState,
     )
     await sync.advance(state.version)
     completed++

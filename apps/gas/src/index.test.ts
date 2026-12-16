@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { runWorker } from './index'
+import { readRuntimeConfig } from './runtime'
 
 it('Google APIのグローバルが存在しない環境で外部副作用なく実行できる', async () => {
   expect(await runWorker()).toEqual({
@@ -12,6 +13,30 @@ it('Google APIのグローバルが存在しない環境で外部副作用なく
 })
 
 afterEach(() => vi.unstubAllGlobals())
+it('Geminiは既定で無効、許可されたモデル設定だけを受け付ける', () => {
+  const config = readRuntimeConfig({
+    WORKER_MODE: 'ingest',
+    DRY_RUN: 'true',
+    GCP_PROJECT_ID: 'yamabiko-test',
+    ORGANIZATION_EMAIL: 'club@example.com',
+  })
+  expect(config).toMatchObject({
+    GEMINI_ENABLED: 'false',
+    GEMINI_MODEL_ID: 'gemini-3.1-flash-lite',
+    GEMINI_LOCATION: 'global',
+    GEMINI_MIN_CONFIDENCE: 0.9,
+  })
+  expect(() =>
+    readRuntimeConfig({
+      WORKER_MODE: 'ingest',
+      DRY_RUN: 'true',
+      GCP_PROJECT_ID: 'yamabiko-test',
+      ORGANIZATION_EMAIL: 'club@example.com',
+      GEMINI_MODEL_ID: 'https://attacker.example/model',
+    }),
+  ).toThrow()
+})
+
 it('ScriptLockを取れなければ何も実行しない', async () => {
   vi.stubGlobal('PropertiesService', {
     getScriptProperties: () => ({ getProperty: () => 'ingest' }),

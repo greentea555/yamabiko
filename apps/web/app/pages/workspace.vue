@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { CATEGORY_LABELS, categorySchema } from '@yamabiko/domain'
 defineOptions({ name: 'WorkspacePage' })
 const {
   state,
@@ -15,7 +16,53 @@ const {
   logout,
   resume,
   selectInquiry,
+  loadDraft,
+  saveDraft,
 } = useWorkspace()
+const keyword = ref('')
+const category = ref('ALL')
+const onlyReview = ref(false)
+const editor = useTemplateRef('editor')
+const discardPrompt = ref(false)
+const selected = computed(() =>
+  inquiries.value.find((item) => item.id === selectedInquiryId.value),
+)
+const filtered = computed(() =>
+  inquiries.value.filter(
+    (item) =>
+      (category.value === 'ALL' || item.category === category.value) &&
+      (!onlyReview.value || item.needsReview) &&
+      [item.subject, item.senderName, item.senderEmail, item.summary].some(
+        (value) =>
+          value
+            .toLocaleLowerCase('ja')
+            .includes(keyword.value.trim().toLocaleLowerCase('ja')),
+      ),
+  ),
+)
+const reviewCount = computed(
+  () => inquiries.value.filter((item) => item.needsReview).length,
+)
+function categoryLabel(value: string) {
+  const parsed = categorySchema.safeParse(value)
+  return parsed.success ? CATEGORY_LABELS[parsed.data] : value
+}
+function resetFilters() {
+  keyword.value = ''
+  category.value = 'ALL'
+  onlyReview.value = false
+}
+function discardAndClose() {
+  discardPrompt.value = false
+  selectInquiry(null)
+}
+function closeDetail() {
+  if (editor.value?.dirty) {
+    discardPrompt.value = true
+    return
+  }
+  selectInquiry(null)
+}
 const reason = ref('')
 const resumeMode = ref<'BACKLOG' | 'SKIP'>('BACKLOG')
 const reviewReasonLabels: Record<string, string> = {
@@ -41,92 +88,192 @@ const formatDate = (date: Date | null) =>
 </script>
 
 <template>
-  <main class="mx-auto max-w-5xl space-y-6 p-6">
-    <h1 class="text-2xl font-bold">yamabiko 管理画面</h1>
-    <p v-if="!enabled">
+  <YamabikoShell>
+    <template #actions>
+      <UBadge color="neutral" variant="subtle">管理画面</UBadge>
+      <UButton v-if="loggedIn" color="neutral" variant="outline" @click="logout"
+        >ログアウト</UButton
+      >
+    </template>
+    <div class="page-heading">
+      <div>
+        <p class="eyebrow">INQUIRIES</p>
+        <h1>お問い合わせ</h1>
+        <p>届いた内容を確認して、次の対応へ。</p>
+      </div>
+      <span role="status" class="muted"
+        >{{ state }}<span v-if="role">（{{ role }}）</span></span
+      >
+    </div>
+    <p v-if="!enabled" class="demo-banner">
       接続は無効です。ローカル開発手順で接続先を設定してください。
     </p>
-    <template v-else>
-      <p role="status">
-        {{ state }}<span v-if="role">（{{ role }}）</span>
-      </p>
+    <section v-else-if="!role" class="inbox login-panel">
+      <h2>管理画面にログイン</h2>
+      <p class="muted">登録されたGoogleアカウントでログインしてください。</p>
       <UButton v-if="!loggedIn" :loading="busy" @click="login"
         >Googleでログイン</UButton
       >
-      <UButton v-else @click="logout">ログアウト</UButton>
-      <p v-if="error" role="alert">{{ error }}</p>
-      <section v-if="role" class="space-y-4">
-        <h2 class="text-xl font-bold">受信処理</h2>
-        <p v-if="status">
-          {{ status.state }} ／ 最終更新日の予約 {{ status.reservedCount }} /
-          {{ status.dailyInboundLimit }} 通
+    </section>
+    <p v-if="error" role="alert" class="review-notice">{{ error }}</p>
+    <template v-if="role">
+      <section class="metrics" aria-label="受付状況">
+        <article class="metric">
+          <span>表示対象</span
+          ><strong>{{ inquiries.length }}<small>件</small></strong>
+          <p>最大50件を取得</p>
+        </article>
+        <article class="metric">
+          <span>確認待ち</span
+          ><strong>{{ reviewCount }}<small>件</small></strong>
+          <p>取得した問い合わせ内</p>
+        </article>
+        <article class="metric">
+          <span>受信予約</span
+          ><strong
+            >{{ status?.reservedCount ?? '—'
+            }}<small>/ {{ status?.dailyInboundLimit ?? '—' }}通</small></strong
+          >
+          <p>最終更新日の予約数</p>
+        </article>
+      </section>
+      <section class="demo-banner mb-6" aria-label="受信処理">
+        <h2>
+          受信処理：{{
+            status?.state === 'PAUSED'
+              ? '停止中'
+              : status?.state === 'LIMIT_REACHED'
+                ? '上限到達'
+                : status?.state === 'RUNNING'
+                  ? '稼働中'
+                  : '状態不明'
+          }}
+        </h2>
+        <p v-if="status?.state === 'PAUSED'">
+          新しいメールの取り込みは停止中です。保存済みの履歴の閲覧・下書き作成は継続できます。
         </p>
-        <p v-else>状態データがありません。</p>
-        <form
+        <details
           v-if="role === 'ADMIN' && status?.state === 'PAUSED'"
-          class="space-y-3"
-          @submit.prevent="resume(reason, resumeMode)"
+          class="mt-3"
         >
-          <p>
-            再開しても当日の使用数は戻りません。保留分の自動返信は行いません。
-          </p>
-          <label class="block"
-            >再開方法
-            <select v-model="resumeMode" class="block border p-2">
-              <option value="BACKLOG">保留分を取り込む</option>
-              <option value="SKIP">
-                停止中の区間を対象外にする（欠測が残ります）
-              </option>
-            </select>
-          </label>
-          <label class="block"
-            >再開理由<textarea
-              v-model="reason"
-              required
-              maxlength="500"
-              class="block w-full border p-2"
-            />
-          </label>
-          <UButton type="submit" :loading="busy" :disabled="!reason.trim()"
-            >再開を依頼</UButton
+          <summary>受信再開の手続き</summary>
+          <form
+            class="space-y-3 mt-3"
+            @submit.prevent="resume(reason, resumeMode)"
           >
-        </form>
-        <h2 class="text-xl font-bold">問い合わせ（最大50件）</h2>
-        <p v-if="!inquiries.length">問い合わせはありません。</p>
-        <div
-          v-else
-          class="grid gap-6 md:grid-cols-[minmax(16rem,0.8fr)_minmax(0,1.2fr)]"
-        >
-          <ul class="divide-y rounded border">
-            <li v-for="entry in inquiries" :key="entry.id">
-              <button
-                class="min-h-16 w-full p-4 text-left hover:bg-gray-50 focus-visible:outline-2"
-                :aria-pressed="selectedInquiryId === entry.id"
-                @click="selectInquiry(entry.id)"
+            <p>
+              再開しても当日の使用数は戻りません。保留分の自動返信は行いません。
+            </p>
+            <label class="reply-label"
+              >再開方法<select v-model="resumeMode">
+                <option value="BACKLOG">保留分を取り込む</option>
+                <option value="SKIP">
+                  停止中の区間を対象外にする（欠測が残ります）
+                </option>
+              </select></label
+            >
+            <label class="reply-label"
+              >再開理由<textarea v-model="reason" required maxlength="500" />
+            </label>
+            <UButton type="submit" :loading="busy" :disabled="!reason.trim()"
+              >再開を依頼</UButton
+            >
+          </form>
+        </details>
+      </section>
+      <section class="inbox" aria-labelledby="inbox-title">
+        <div class="section-heading">
+          <h2 id="inbox-title">問い合わせ一覧</h2>
+          <span class="muted" aria-live="polite"
+            >{{ filtered.length }}件表示</span
+          >
+        </div>
+        <div class="filters">
+          <label class="search-field"
+            >キーワード<UInput
+              v-model="keyword"
+              placeholder="氏名・件名・要約など"
+              size="xl"
+              class="w-full"
+          /></label>
+          <label
+            >カテゴリ<select v-model="category">
+              <option value="ALL">すべて</option>
+              <option
+                v-for="value in categorySchema.options"
+                :key="value"
+                :value="value"
               >
-                <span class="block font-semibold">{{ entry.subject }}</span>
-                <span class="mt-1 block text-sm">
-                  {{ entry.senderName || entry.senderEmail || '送信者不明' }}
-                  <span v-if="entry.category">／{{ entry.category }}</span>
-                  <span v-if="entry.status">／{{ entry.status }}</span>
-                </span>
-                <span v-if="entry.needsReview" class="mt-2 block font-medium">
-                  確認が必要
-                </span>
-                <span v-if="entry.summary" class="mt-2 block text-sm">
-                  {{ entry.summary }}
-                </span>
-                <span class="mt-2 block text-sm text-gray-600">
-                  {{ formatDate(entry.firstReceivedAt) }}
-                </span>
-              </button>
-            </li>
-          </ul>
-          <section
-            v-if="selectedInquiryId"
-            class="space-y-4"
-            aria-live="polite"
+                {{ CATEGORY_LABELS[value] }}
+              </option>
+            </select></label
           >
+          <label class="checkbox-field"
+            ><input v-model="onlyReview" type="checkbox" />確認待ちのみ</label
+          >
+        </div>
+        <ul v-if="filtered.length" class="inquiry-list">
+          <li v-for="entry in filtered" :key="entry.id" class="inquiry-card">
+            <div class="card-content">
+              <div class="card-meta">
+                <UBadge color="neutral" variant="subtle">{{
+                  categoryLabel(entry.category)
+                }}</UBadge><UBadge
+                  v-if="entry.needsReview"
+                  color="warning"
+                  variant="subtle"
+                  >確認待ち</UBadge
+                ><span v-else class="muted">{{
+                  entry.status === 'NEW' ? '未対応' : entry.status
+                }}</span
+                ><time>{{ formatDate(entry.firstReceivedAt) }}</time>
+              </div>
+              <h3>{{ entry.subject }}</h3>
+              <p>{{ entry.summary }}</p>
+              <span class="sender">{{
+                entry.senderName || entry.senderEmail || '送信者不明'
+              }}</span>
+            </div>
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="xl"
+              :aria-label="`${entry.subject}の詳細を見る`"
+              @click="selectInquiry(entry.id)"
+              >詳細を見る</UButton
+            >
+          </li>
+        </ul>
+        <div v-else class="empty-state">
+          <h3>
+            {{
+              inquiries.length
+                ? '条件に合う問い合わせがありません'
+                : '問い合わせはありません。'
+            }}
+          </h3>
+          <UButton
+            v-if="inquiries.length"
+            color="neutral"
+            variant="outline"
+            @click="resetFilters"
+            >絞り込みを解除</UButton
+          >
+        </div>
+      </section>
+      <UModal
+        :open="Boolean(selected)"
+        :title="selected?.subject ?? '問い合わせ詳細'"
+        description="メールの履歴と返信の下書き"
+        :ui="{ content: 'sm:max-w-3xl' }"
+        @update:open="
+          (open) => {
+            if (!open) closeDetail()
+          }
+        "
+      >
+        <template #body>
+          <div v-if="selected" class="detail-content">
             <h3 class="text-lg font-bold">メールのやり取り</h3>
             <ol v-if="messages.length" class="space-y-4">
               <li
@@ -176,13 +323,40 @@ const formatDate = (date: Date | null) =>
               </li>
             </ol>
             <p v-else>この問い合わせに記録されたメールはありません。</p>
-          </section>
-          <p v-else class="self-start">
-            問い合わせを選ぶと、メールのやり取りを表示します。
-          </p>
-        </div>
-      </section>
+
+            <ReplyDraftEditor
+              v-if="role === 'ADMIN' || role === 'OPERATOR'"
+              :key="selected.id"
+              ref="editor"
+              :inquiry="selected"
+              :load-draft="loadDraft"
+              :save-draft="saveDraft"
+            />
+            <p v-else class="muted">
+              閲覧権限では下書きの作成・編集はできません。
+            </p>
+          </div>
+        </template>
+        <template #footer>
+          <div v-if="discardPrompt" class="space-y-2">
+            <p>未保存の変更を破棄して閉じますか？</p>
+            <div class="reply-actions">
+              <UButton
+                color="neutral"
+                variant="outline"
+                @click="discardPrompt = false"
+                >編集を続ける</UButton
+              ><UButton color="error" @click="discardAndClose"
+                >変更を破棄して閉じる</UButton
+              >
+            </div>
+          </div>
+          <UButton v-else color="neutral" variant="outline" @click="closeDetail"
+            >閉じる</UButton
+          >
+        </template>
+      </UModal>
     </template>
-    <NuxtLink to="/">デモ画面へ</NuxtLink>
-  </main>
+    <footer class="page-footer"><NuxtLink to="/">デモ画面へ</NuxtLink></footer>
+  </YamabikoShell>
 </template>

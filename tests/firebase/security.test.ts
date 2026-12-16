@@ -536,3 +536,85 @@ describe('AI予約の停止・欠損境界', () => {
     expect(await read('dailyAiUsage/2026-12-13')).toBeNull()
   })
 })
+
+describe('F-06 本人専用の返信下書き', () => {
+  async function saveDraft(
+    body = '架空の返信',
+    revision = 1,
+    extra = {},
+    auditOnly = false,
+  ) {
+    const db = client()
+    const auditId = `draft-${revision}`
+    const batch = writeBatch(db)
+    if (!auditOnly)
+      batch.set(doc(db, 'drafts/admin_one'), {
+        ownerUid: 'admin',
+        inquiryId: 'one',
+        body,
+        baseVersion: 1,
+        revision,
+        updatedAt: serverTimestamp(),
+        lastAuditId: auditId,
+        ...extra,
+      })
+    batch.set(doc(db, `auditEvents/${auditId}`), {
+      action: 'SAVE_DRAFT',
+      actorUid: 'admin',
+      target: 'drafts/admin_one',
+      beforeVersion: revision - 1,
+      afterVersion: revision,
+      at: serverTimestamp(),
+    })
+    return batch.commit()
+  }
+  beforeEach(async () => {
+    await seed('inquiries/one', { subject: '架空の問い合わせ', version: 1 })
+  })
+  it('本人が監査付きで保存でき、他の管理者には読ませない', async () => {
+    await assertSucceeds(getDoc(doc(client(), 'drafts/admin_one')))
+    await assertSucceeds(saveDraft())
+    await assertSucceeds(saveDraft('編集済み', 2))
+    await assertSucceeds(getDoc(doc(client(), 'drafts/admin_one')))
+    await seed('access/other@example.com', { ...grant, boundUid: 'other' })
+    await assertFails(
+      getDoc(doc(client('other', 'other@example.com'), 'drafts/admin_one')),
+    )
+    await assertFails(
+      getDoc(doc(env.unauthenticatedContext().firestore(), 'drafts/admin_one')),
+    )
+    await seed('access/admin@example.com', { ...grant, role: 'VIEWER' })
+    await assertFails(getDoc(doc(client(), 'drafts/admin_one')))
+    await assertFails(saveDraft('閲覧者', 3))
+  })
+  it('並行更新は同じrevisionを上書きできない', async () => {
+    await saveDraft()
+    const results = await Promise.allSettled([
+      saveDraft('A', 2),
+      saveDraft('B', 2),
+    ])
+    expect(
+      results.filter((result) => result.status === 'fulfilled'),
+    ).toHaveLength(1)
+    expect(await read('drafts/admin_one')).toMatchObject({ revision: 2 })
+  })
+  it('新着・任意宛先・所有者変更・過大本文・監査だけの捏造を拒否', async () => {
+    await assertFails(saveDraft('本文', 1, { to: 'other@example.com' }))
+    await assertFails(saveDraft('本文', 1, { ownerUid: 'other' }))
+    await assertFails(saveDraft('x'.repeat(10001)))
+    await assertFails(saveDraft('本文', 1, {}, true))
+    await saveDraft()
+    await assertFails(
+      updateDoc(doc(client(), 'drafts/admin_one'), {
+        body: '監査なし',
+        revision: 2,
+        updatedAt: serverTimestamp(),
+      }),
+    )
+    await seed('inquiries/one', { subject: '新着', version: 2 })
+    await assertFails(saveDraft('古い履歴', 2))
+    await assertSucceeds(saveDraft('確認済み', 2, { baseVersion: 2 }))
+    await seed('access/admin@example.com', { ...grant, active: false })
+    await assertFails(saveDraft('権限失効', 3, { baseVersion: 2 }))
+  })
+})

@@ -14,6 +14,7 @@ import {
   connectFirestoreEmulator,
   doc,
   getFirestore,
+  getDoc,
   initializeFirestore,
   memoryLocalCache,
   onSnapshot,
@@ -28,6 +29,8 @@ import {
 import {
   accessGrantSchema,
   classificationSchema,
+  replyDraftSchema,
+  type ReplyDraftInput,
   type Classification,
 } from '@yamabiko/domain'
 
@@ -42,6 +45,7 @@ type Status = {
 type Inquiry = {
   id: string
   subject: string
+  version: number | null
   senderName: string
   senderEmail: string
   category: string
@@ -112,6 +116,10 @@ export function useWorkspace() {
       logout: async () => {},
       resume: async () => {},
       selectInquiry: () => {},
+      loadDraft: async () => null,
+      saveDraft: async () => {
+        throw new Error('接続は無効です')
+      },
     }
   const emulator = mode === 'emulator'
   if (
@@ -250,6 +258,10 @@ export function useWorkspace() {
                 const data = entry.data()
                 return {
                   id: entry.id,
+                  version:
+                    Number.isSafeInteger(data.version) && data.version > 0
+                      ? data.version
+                      : null,
                   subject:
                     typeof data.subject === 'string'
                       ? data.subject
@@ -350,11 +362,63 @@ export function useWorkspace() {
       busy.value = false
     }
   }
-  const selectInquiry = (id: string) => {
+  const loadDraft = async (id: string) => {
+    const user = auth.currentUser
+    if (!user || !['ADMIN', 'OPERATOR'].includes(role.value ?? ''))
+      throw new Error('下書きの利用権限がありません')
+    const snap = await getDoc(doc(db, 'drafts', `${user.uid}_${id}`))
+    return snap.exists() ? replyDraftSchema.parse(snap.data()) : null
+  }
+  const saveDraft = async (id: string, input: ReplyDraftInput) => {
+    const user = auth.currentUser
+    if (!user || !['ADMIN', 'OPERATOR'].includes(role.value ?? ''))
+      throw new Error('下書きの利用権限がありません')
+    const ref = doc(db, 'drafts', `${user.uid}_${id}`)
+    const audit = doc(collection(db, 'auditEvents'))
+    await runTransaction(db, async (tx) => {
+      const [current, inquiry] = await Promise.all([
+        tx.get(ref),
+        tx.get(doc(db, 'inquiries', id)),
+      ])
+      const previous = current.exists()
+        ? replyDraftSchema.parse(current.data())
+        : null
+      if ((previous?.revision ?? 0) !== input.revision)
+        throw new Error(
+          '別の画面で下書きが更新されています。再読込して確認してください。',
+        )
+      if (inquiry.data()?.version !== input.baseVersion)
+        throw new Error(
+          '新しいやり取りがあります。内容を確認してから保存してください。',
+        )
+      const draft = replyDraftSchema.parse({
+        ...input,
+        ownerUid: user.uid,
+        inquiryId: id,
+        revision: input.revision + 1,
+      })
+      tx.set(ref, {
+        ...draft,
+        updatedAt: serverTimestamp(),
+        lastAuditId: audit.id,
+      })
+      tx.set(audit, {
+        action: 'SAVE_DRAFT',
+        actorUid: user.uid,
+        target: ref.path,
+        beforeVersion: input.revision,
+        afterVersion: draft.revision,
+        at: serverTimestamp(),
+      })
+    })
+    return input.revision + 1
+  }
+  const selectInquiry = (id: string | null) => {
     stopMessages()
     messages.value = []
     selectedInquiryId.value = id
-    if (!role.value) return
+    if (!role.value || !id) return
+    const selectedGeneration = generation
     stopMessages = onSnapshot(
       query(
         collection(db, 'messages'),
@@ -362,6 +426,12 @@ export function useWorkspace() {
         limit(100),
       ),
       (view) => {
+        if (
+          selectedGeneration !== generation ||
+          selectedInquiryId.value !== id ||
+          !role.value
+        )
+          return
         messages.value = view.docs
           .map((entry) => {
             const data = entry.data()
@@ -387,6 +457,12 @@ export function useWorkspace() {
           )
       },
       () => {
+        if (
+          selectedGeneration !== generation ||
+          selectedInquiryId.value !== id ||
+          !role.value
+        )
+          return
         messages.value = []
         error.value = 'メールのやり取りを取得できませんでした。'
       },
@@ -407,5 +483,7 @@ export function useWorkspace() {
     logout,
     resume,
     selectInquiry,
+    loadDraft,
+    saveDraft,
   }
 }

@@ -28,6 +28,7 @@ test('Googleログイン・UID初回紐付け・再開依頼・権限失効', as
     })
     await setDoc(doc(db, 'inquiries/one'), {
       subject: '架空の問い合わせ',
+      version: 1,
       senderName: '架空の送信者',
       senderEmail: 'sender@example.com',
       category: 'QUESTION',
@@ -96,6 +97,84 @@ test('Googleログイン・UID初回紐付け・再開依頼・権限失効', as
     await expect(messages).toHaveCount(2)
     await expect(messages.nth(0).locator('strong')).toHaveText('受信')
     await expect(messages.nth(1).locator('strong')).toHaveText('送信')
+    await page
+      .getByLabel('返信本文', { exact: true })
+      .fill('架空の返信文案です。\n<script>外部コードは実行しません</script>')
+    await page
+      .getByRole('button', { name: '下書きを保存', exact: true })
+      .click()
+    await expect(
+      page.getByText('下書きを保存しました。メールは送信していません。'),
+    ).toBeVisible()
+    await page.getByRole('button', { name: '本文をプレビュー' }).click()
+    await expect(
+      page.getByRole('region', { name: '返信本文のプレビュー' }),
+    ).toContainText('<script>外部コードは実行しません</script>')
+    await page.screenshot({
+      path: 'test-results/workspace-reply-desktop.png',
+      fullPage: true,
+      animations: 'disabled',
+    })
+    await page.getByRole('button', { name: '閉じる', exact: true }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.screenshot({
+      path: 'test-results/workspace-desktop.png',
+      fullPage: true,
+      animations: 'disabled',
+    })
+    await page.getByRole('button', { name: /架空の問い合わせ/ }).click()
+    await expect(page.getByLabel('返信本文', { exact: true })).toHaveValue(
+      /架空の返信文案です/,
+    )
+    await env.withSecurityRulesDisabled(async (context) => {
+      await updateDoc(doc(context.firestore(), 'inquiries/one'), { version: 2 })
+    })
+    await expect(
+      page.getByRole('button', { name: '下書きを保存', exact: true }),
+    ).toBeDisabled()
+    await page
+      .getByRole('button', { name: '最新のやり取りを確認しました' })
+      .click()
+    await page
+      .getByLabel('返信本文', { exact: true })
+      .fill('新しい履歴を確認した返信')
+    await page.getByRole('button', { name: '閉じる', exact: true }).click()
+    await expect(
+      page.getByText('未保存の変更を破棄して閉じますか？'),
+    ).toBeVisible()
+    await page.getByRole('button', { name: '編集を続ける' }).click()
+    await page
+      .getByRole('button', { name: '下書きを保存', exact: true })
+      .click()
+    await expect(
+      page.getByText('下書きを保存しました。メールは送信していません。'),
+    ).toBeVisible()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByRole('button', { name: '本文をプレビュー' }).click()
+    await page.screenshot({
+      path: 'test-results/workspace-reply-mobile.png',
+      fullPage: true,
+      animations: 'disabled',
+    })
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true)
+    await page.getByRole('button', { name: '閉じる', exact: true }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.screenshot({
+      path: 'test-results/workspace-mobile.png',
+      fullPage: true,
+      animations: 'disabled',
+    })
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true)
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.getByText('受信再開の手続き').click()
     await page.getByLabel('再開理由').fill('ローカル試験で確認済み')
     await page.getByRole('button', { name: '再開を依頼' }).click()
     await expect(page.getByRole('alert')).toContainText('適用待ち')
@@ -106,6 +185,15 @@ test('Googleログイン・UID初回紐付け・再開依頼・権限失効', as
       expect(requests.docs[0]?.data().state).toBe('REQUESTED')
       const grant = await getDoc(doc(db, 'access/browser@example.com'))
       expect(grant.data()?.boundUid).toBeTruthy()
+      const draft = await getDoc(
+        doc(db, `drafts/${grant.data()?.boundUid}_one`),
+      )
+      expect(draft.data()).toMatchObject({
+        body: '新しい履歴を確認した返信',
+        baseVersion: 2,
+        revision: 2,
+      })
+      expect((await getDocs(collection(db, 'outbox'))).size).toBe(0)
       await updateDoc(doc(db, 'access/browser@example.com'), { active: false })
     })
     await expect(

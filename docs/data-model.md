@@ -16,7 +16,7 @@ Firestoreに本文配列を無制限に積まず、メッセージを分離す�
 | `inquiries/{threadId}` | senderEmail、senderName、subject、category、aiCategory、summary、status、assigneeUid、firstReceivedAt、lastInboundAt、lastOutboundAt、firstResponseAt、needsReview、needsReviewSince、reviewReasons、autoReplyState、pendingSendId、version | GAS。担当者の更新可能項目を限定 |
 | `messages/{messageId}` | inquiryId、direction、internalDate、textBody、aiResult、aiUsage、reviewReason、reviewReasons、excludedReason、outboxId、templateVersion、processingState | GAS |
 | `inquiries/{id}/notes/{uuid}` | authorUid、text、createdAt | 担当者は追加のみ、訂正は追記 |
-| `drafts/{uid_inquiryId}` | ownerUid、inquiryId、body、baseVersion、updatedAt | 本人 |
+| `drafts/{uid_inquiryId}` | ownerUid、inquiryId、body、baseVersion、revision、updatedAt、lastAuditId | 本人（ADMIN/OPERATOR） |
 | `leases/{inquiryId}` | ownerUid、expiresAt、baseVersion | 担当者の期限付き編集表示 |
 | `outbox/{requestId}` | inquiryId、kind、actorUid、actorEmail、body、baseVersion、replyToMessageId、state、attemptId、rfcMessageId、gmailMessageId、createdAt、errorCode | 担当者は手動依頼作成だけ、GASが処理 |
 | `aiJobs/{jobId}` | mode、inquiryId、actorUid、draft、baseVersion、state、result、attemptCount、nextAttemptAt | 担当者が文案・校正依頼、GASが結果 |
@@ -140,3 +140,9 @@ RESTは[batchGet](https://firebase.google.com/docs/firestore/reference/rest/v1/p
 Vertex AIの実API・IAM・課金は未確認。本節は実装コードとEmulator/mock試験の範囲であり、本番呼び出しの検証完了を意味しない。
 
 `workerState/aiBudget.dayKey`はAI枠を最後に予約したJST日付。初回または新しい日だけ日次枠を作成し、使用中の日次カウンタが欠損した場合は0として再開せず停止する。AI予約トランザクションでも現在の受信停止状態を再確認する。
+
+## 返信下書きの保存（実装済み）
+
+`drafts/{uid_inquiryId}`は本文最大10,000文字。作成時revision=1、更新ごとに+1。クライアントのトランザクションとRulesの双方で現在のrevisionと問い合わせのbaseVersionを検証する。新着時は入力を保持し、履歴の再確認後にbaseVersionを更新して保存する。別タブの更新を自動上書きしない。
+
+本人のADMIN/OPERATORだけが直接get・保存できる。管理者でも他人の下書きを閲覧できず、一覧取得・削除・任意宛先フィールドを拒否する。空本文の保存で下書きを空にできる。SAVE_DRAFT監査（actorUid、target、前後のrevision、at）を同一トランザクションで作成し、本文は監査に含めない。Rulesは更新と監査を双方から照合する。保存や本文プレビューでoutboxは作成しない。

@@ -41,7 +41,10 @@ try {
         displayName: '架空の管理者',
         version: 1,
       },
-      'inquiries/demo': { subject: '架空の問い合わせ（ローカル表示確認）' },
+      'inquiries/demo': {
+        subject: '架空の問い合わせ（ローカル表示確認）',
+        version: 1,
+      },
     }))
       await setDoc(doc(db, path), data)
   })

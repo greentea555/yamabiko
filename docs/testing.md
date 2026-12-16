@@ -98,3 +98,7 @@ Geminiモック試験はVertex REST request schema、OAuth header、invalid resp
 本番Gmailのレスポンス・Apps Script実ランタイムのOAuth/IAMは未検証。setup-guideの手動PoCで別途確認する。
 
 AI日次カウンタ欠損時の拒否と、停止確定後のAI予約拒否もEmulatorで検証する。
+
+## 返信下書き・画面統一の試験
+
+F-06の下書き保存・本文プレビューについてT-M02/T-P01〜04/T-U02〜03の部分試験を追加。Emulatorは本人のみの読書き、他の管理者・閲覧者・失効利用者の拒否、監査だけの捏造と監査なし更新、未知の宛先フィールド、10,000文字上限、同時revision更新、新着version競合を検証する。認証E2Eは保存と再読込、最新履歴の確認、未保存の破棄確認、HTML文字列のテキスト表示、PC/390pxの表示を検証する。送信・Sent照合の試験を完了したものではない。

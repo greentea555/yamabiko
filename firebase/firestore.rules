@@ -38,6 +38,47 @@ service cloud.firestore {
         && event.beforeVersion == before.version && event.afterVersion == after.version
         && event.at == request.time;
     }
+    function editor() {
+      return allowed() && get(grantPath()).data.role in ['ADMIN', 'OPERATOR'];
+    }
+    function validDraft(id, after) {
+      let p = /databases/$(database)/documents/drafts/$(id);
+      let previousRevision = exists(p) ? get(p).data.revision : 0;
+      return editor()
+        && after.keys().hasOnly(['ownerUid', 'inquiryId', 'body', 'baseVersion', 'revision', 'updatedAt', 'lastAuditId'])
+        && after.ownerUid == request.auth.uid && after.inquiryId is string
+        && id == request.auth.uid + '_' + after.inquiryId
+        && after.body is string && after.body.size() <= 10000
+        && after.baseVersion is int && after.baseVersion > 0
+        && after.baseVersion == get(/databases/$(database)/documents/inquiries/$(after.inquiryId)).data.version
+        && after.revision is int && after.revision == previousRevision + 1
+        && after.updatedAt == request.time
+        && after.lastAuditId is string && after.lastAuditId.size() > 0
+        && (!exists(p) || (get(p).data.ownerUid == after.ownerUid && get(p).data.inquiryId == after.inquiryId));
+    }
+    function draftAudit(id, after) {
+      let p = /databases/$(database)/documents/auditEvents/$(after.lastAuditId);
+      let event = getAfter(p).data;
+      return !exists(p)
+        && event.keys().hasOnly(['action', 'actorUid', 'target', 'beforeVersion', 'afterVersion', 'at'])
+        && event.action == 'SAVE_DRAFT' && event.actorUid == request.auth.uid
+        && event.target == 'drafts/' + id
+        && event.beforeVersion == after.revision - 1 && event.afterVersion == after.revision
+        && event.at == request.time;
+    }
+    function validDraftAudit(id) {
+      let event = request.resource.data;
+      let draftId = event.target.split('/')[1];
+      let p = /databases/$(database)/documents/drafts/$(draftId);
+      let after = getAfter(p).data;
+      return event.action == 'SAVE_DRAFT' && event.target == 'drafts/' + draftId
+        && after.lastAuditId == id && validDraft(draftId, after) && draftAudit(draftId, after);
+    }
+    match /drafts/{id} {
+      allow get: if editor() && (!exists(/databases/$(database)/documents/drafts/$(id)) || resource.data.ownerUid == request.auth.uid);
+      allow create, update: if validDraft(id, request.resource.data) && draftAudit(id, request.resource.data);
+      allow list, delete: if false;
+    }
     match /access/{email} {
       // 利用不可の理由表示と初回UID紐付けのため、本人文書だけは失効後も取得可。
       allow get: if googleUser() && (request.auth.token.email == email || admin());
@@ -49,11 +90,11 @@ service cloud.firestore {
     }
     match /auditEvents/{id} {
       allow read: if admin();
-      allow create: if googleUser()
+      allow create: if (editor() && request.resource.data.action == 'SAVE_DRAFT' && validDraftAudit(id)) || (googleUser()
         && exists(grantPath()) && existsAfter(grantPath())
         && validBinding(request.auth.token.email, get(grantPath()).data, getAfter(grantPath()).data)
         && getAfter(grantPath()).data.lastAuditId == id
-        && bindingAudit(request.auth.token.email, get(grantPath()).data, getAfter(grantPath()).data);
+        && bindingAudit(request.auth.token.email, get(grantPath()).data, getAfter(grantPath()).data));
       allow update, delete: if false;
     }
     match /inquiries/{id} { allow read: if allowed(); }

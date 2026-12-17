@@ -11,7 +11,12 @@ await build({
   platform: 'neutral',
   target: 'es2020',
   footer: {
-    js: ['runWorker', 'checkEnvironment', 'initializeStorage']
+    js: [
+      'runWorker',
+      'checkEnvironment',
+      'initializeStorage',
+      'initializeReplyStorage',
+    ]
       .map(
         (name) =>
           `function ${name}() { return YamabikoWorker.${name}().then(function(result) { console.log(JSON.stringify(result)); return result; }); }`,

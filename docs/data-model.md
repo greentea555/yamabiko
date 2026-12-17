@@ -146,3 +146,9 @@ Vertex AIの実API・IAM・課金は未確認。本節は実装コードとEmula
 `drafts/{uid_inquiryId}`は本文最大10,000文字。作成時revision=1、更新ごとに+1。クライアントのトランザクションとRulesの双方で現在のrevisionと問い合わせのbaseVersionを検証する。新着時は入力を保持し、履歴の再確認後にbaseVersionを更新して保存する。別タブの更新を自動上書きしない。
 
 本人のADMIN/OPERATORだけが直接get・保存できる。管理者でも他人の下書きを閲覧できず、一覧取得・削除・任意宛先フィールドを拒否する。空本文の保存で下書きを空にできる。SAVE_DRAFT監査（actorUid、target、前後のrevision、at）を同一トランザクションで作成し、本文は監査に含めない。Rulesは更新と監査を双方から照合する。保存や本文プレビューでoutboxは作成しない。
+
+## テンプレート自動返信の実装
+
+`settings/autoReply`は管理者専用の設定・承認版。`outbox/auto-{messageId}`に元問い合わせ・元受信ID・baseVersion・templateVersion・確定本文を受信保存と同時に作る。送信予約時にfrom/to/threadId/rfcMessageId/inReplyTo/references/attemptId/attemptedAt/dayKeyを追加する。SENT確定時にmessagesへ送信履歴を保存し、問い合わせversionを進める。
+
+`dailyOutboundUsage/{dayKey}.recipients`、`workerState/outboundBudget.dayKey`、`autoReplySenders/{canonicalAddressHex}.reservedAt`で日次枠と24時間間隔を管理。送信者キーは原アドレスを復元できるため個人情報として扱い、ログや監査に載せない。`recoveryPending`で復旧対象を問い合わせ、`reconciliationAttempts`最大3、`lastReconciledAt`で間隔を制御する。単一フィールドのクエリのため複合index追加は不要。詳細は[自動返信仕様](auto-reply.md)。

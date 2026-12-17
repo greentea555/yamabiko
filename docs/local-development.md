@@ -31,7 +31,7 @@ pnpm 11の`allowBuilds`でesbuildとvue-demiのインストール時ビルドの
 
 E2Eの初回は`pnpm exec playwright install chromium`が必要。CIでは`--with-deps`も付ける。テストが専用開発サーバーを起動するため、先に手動の3000番ポートのサーバーを終了する。CIは秘密情報なしで実行し、自動デプロイをしない。
 
-Node.js 26.15.0上でlint・整形・型検査・単体58件・静的/GASビルド・PC/スマホE2E4件・認証E2E1件・Firestore Emulator26件を確認。Gemini RESTはモックで検証し、実APIは未呼び出し。NuxtからCSS sourcemapの非推奨警告と500 kB超チャンク警告が出るが、ビルドは成功する。
+Node.js 26.15.0上でlint・整形・型検査・単体73件・静的/GASビルド・PC/スマホE2E4件・認証E2E1件・Firestore Emulator29件を確認。Gemini RESTはモックで検証し、実APIは未呼び出し。NuxtからCSS sourcemapの非推奨警告と500 kB超チャンク警告が出るが、ビルドは成功する。
 
 ## 成果物
 
@@ -46,11 +46,11 @@ GASの`runWorker()`はWORKER_MODE未設定/mockなら`ready=false`・`MOCK_MODE`
 
 ## まだ実装していない範囲
 
-ユーザー報告ではGCP上で受信から管理画面表示まで確認済み。Gemini分類コードはVertex AI RESTアダプターとモック試験まで実装済みですが、`GEMINI_ENABLED`の既定値はfalseで、実API呼び出し・IAM・課金は未確認です。履歴失効時の再同期、HTML本文のテキスト化、添付解析、AI文案/校正、返信送信、内部メモの保存、ユーザー管理、通知・月次集計は未実装。
+ユーザー報告ではGCP上で受信から管理画面表示まで確認済み。Gemini分類コードはVertex AI RESTアダプターとモック試験まで実装済みですが、`GEMINI_ENABLED`の既定値はfalseで、実API呼び出し・IAM・課金は未確認です。履歴失効時の再同期、HTML本文のテキスト化、添付解析、AI自由文案/校正、手動返信送信、内部メモの保存、ユーザー管理、通知・月次集計は未実装。
 
 受信枠の永続化は`InboundService`を使う。`getProcessingPermission`を外部処理直前に呼び、停止と保留分の自動返信抑止を再確認する。戻り値は自動返信の許可そのものではなく、分類・送信予算・最新権限等の検証が別途必要。
 
-現行mainには認証・受信枠制御、読み取り専用Gmail同期、問い合わせ一覧とメール履歴の表示が統合済みです。Gemini受信分類はPR #3でmainへ統合済みです。ユーザー報告では実GCP受信と画面表示は確認済みですが、Gemini実API呼び出しは未実施です。担当・状態変更、メモ、AI文案、返信送信、月次分析は未実装です。
+現行mainには認証・受信枠制御、読み取り専用Gmail同期、問い合わせ一覧とメール履歴の表示が統合済みです。Gemini受信分類はPR #3でmainへ統合済みです。ユーザー報告では実GCP受信と画面表示は確認済みですが、Gemini実API呼び出しは未実施です。担当・状態変更、メモ、AI自由文案、手動返信送信、月次分析は未実装です。
 
 ## Emulatorで管理画面を動かす
 
@@ -80,7 +80,7 @@ Emulatorは`demo-yamabiko`・127.0.0.1に固定。Java 21で動作確認して�
 
 ## 受信ワーカーの現在の範囲
 
-Gmail historyのmessageAddedを1実行2ページ・各最大25候補まで読み、metadataでID・ラベル・受信時刻を取得する。Spam/Trashも30通枠に含め、本文は取得せずEXCLUDEDを保存する。一般受信は予約・停止再確認後にplain textを保存し、Gemini有効時はVertex AIで分類する。無効、曖昧、入力上限超過、API失敗は理由付き確認待ちにする。送信APIは実装せず、Gmail scopeはgmail.readonlyのまま。
+Gmail historyのmessageAddedを1実行2ページ・各最大25候補まで読み、metadataでID・ラベル・受信時刻を取得する。Spam/Trashも30通枠に含め、本文は取得せずEXCLUDEDを保存する。一般受信は予約・停止再確認後にplain textを保存し、Gemini有効時はVertex AIで分類する。無効、曖昧、入力上限超過、API失敗は理由付き確認待ちにする。受信アダプターは読み取り専用。自動返信は別アダプターでgmail.sendを使用し、既定無効です。
 
 ページのIDと途中位置をFirestoreへ保存し、全件処理後にhistoryIdを更新する。本文取得失敗は枠を保持して最大2回まで、以降は確認待ち。候補照合は1日1000回、historyは最大25イベント分をページ取得前に予約して2000イベント/日まで。成功時は実件数へ精算し、失敗時は予約を保持する。APIページ呼出し自体は空結果・失敗も含め576回/日まで。1回約4分で進捗を残して終了する。ScriptLockとDB版数の照合を併用する。
 
@@ -93,3 +93,8 @@ history 404・巨大ページ・削除済み候補は位置を飛ばさずPAUSED
 ADMIN/OPERATORで問い合わせ詳細を開くと本人用の下書きを取得する。「下書きを保存」でFirestoreへ保存し、「本文をプレビュー」でテキストを確認する。新着・別タブとの競合は保存を止める。未保存のまま詳細を閉じる場合は破棄確認を表示する。権限失効時は下書きも画面から除去する。ブラウザの永続ストレージは使用しない。
 
 `pnpm test:auth-e2e`は保存・復元・新着競合・破棄確認・本文のテキスト表示・PC/スマホ幅を検証し、`test-results/workspace-*.png`へ架空データの画面を保存する。送信依頼・実メール送信はまだ行わない。送信前の宛先・送信元・署名を含む確認は後続の送信実装で追加する。
+
+
+例会案内のテンプレート選択・毎月の日程更新・自動返信・復旧の現行仕様は[自動返信仕様](auto-reply.md)を参照してください。
+
+自動返信は`feature/template-auto-reply`で実装。テンプレートの管理画面・判定・差し込み・送信とSent照合を追加。GASの送信ゲートは初期falseで、実接続は未検証。`initializeReplyStorage`は既存環境への送信予算追加用で、実送信を有効化しない。モックの障害注入とEmulatorの並行予約で検証する。

@@ -1,5 +1,6 @@
 import {
   categorySchema,
+  AUTO_REPLY_PROMPT,
   classificationSchema,
   type Classification,
 } from '@yamabiko/domain'
@@ -90,6 +91,7 @@ export interface GeminiPort {
     textBody: string
     modelId: string
     location: string
+    selectionPrompt?: string
   }): Promise<GeminiClassification>
 }
 
@@ -105,6 +107,7 @@ export class VertexGemini implements GeminiPort {
     textBody: string
     modelId: string
     location: string
+    selectionPrompt?: string
   }): Promise<GeminiClassification> {
     const token = this.accessToken()
     if (!token) throw new GeminiError('GEMINI_HTTP_ERROR')
@@ -117,7 +120,20 @@ export class VertexGemini implements GeminiPort {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemInstruction }] },
+        systemInstruction: {
+          parts: [
+            {
+              text:
+                systemInstruction +
+                (input.selectionPrompt
+                  ? '\n' +
+                    AUTO_REPLY_PROMPT +
+                    '\n管理者の補足条件（固定条件を緩めない）:\n' +
+                    input.selectionPrompt
+                  : ''),
+            },
+          ],
+        },
         contents: [
           {
             role: 'user',
@@ -133,9 +149,53 @@ export class VertexGemini implements GeminiPort {
         ],
         generationConfig: {
           temperature: 0,
-          maxOutputTokens: 800,
+          maxOutputTokens: input.selectionPrompt ? 1400 : 800,
           responseMimeType: 'application/json',
-          responseSchema,
+          responseSchema: input.selectionPrompt
+            ? {
+                ...responseSchema,
+                properties: {
+                  ...responseSchema.properties,
+                  replyAssessment: {
+                    type: 'OBJECT',
+                    properties: {
+                      templateId: {
+                        type: 'STRING',
+                        enum: ['MEETING_INVITATION', 'REVIEW'],
+                      },
+                      age: { type: 'INTEGER', nullable: true },
+                      experience: {
+                        type: 'STRING',
+                        enum: ['SOME', 'NONE', 'UNKNOWN'],
+                      },
+                      intent: {
+                        type: 'STRING',
+                        enum: ['JOIN', 'TRIAL', 'MEETING', 'OTHER', 'UNKNOWN'],
+                      },
+                      recipientName: { type: 'STRING', nullable: true },
+                      ageEvidence: { type: 'STRING' },
+                      experienceEvidence: { type: 'STRING' },
+                      intentEvidence: { type: 'STRING' },
+                      requiresHumanReview: { type: 'BOOLEAN' },
+                      reason: { type: 'STRING' },
+                    },
+                    required: [
+                      'templateId',
+                      'age',
+                      'experience',
+                      'intent',
+                      'recipientName',
+                      'ageEvidence',
+                      'experienceEvidence',
+                      'intentEvidence',
+                      'requiresHumanReview',
+                      'reason',
+                    ],
+                  },
+                },
+                required: [...responseSchema.required, 'replyAssessment'],
+              }
+            : responseSchema,
         },
       }),
     })

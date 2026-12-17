@@ -65,3 +65,37 @@ describe('Firestore RESTの障害境界', () => {
     expect(commits).toBe(5)
   })
 })
+
+it('競合の再試行はrollbackせず前transactionと待機を引き継ぐ', async () => {
+  const begins: unknown[] = []
+  const waits: number[] = []
+  let commits = 0
+  let rollbacks = 0
+  const store = new FirestoreRestStore({
+    projectId: 'demo-yamabiko',
+    accessToken: () => 'test-token',
+    waitBeforeRetry: async (attempt) => {
+      waits.push(attempt)
+    },
+    transport: {
+      request: async ({ url, body }) => {
+        if (url.endsWith(':beginTransaction')) {
+          begins.push(JSON.parse(body ?? '{}'))
+          return { status: 200, body: { transaction: `tx${begins.length}` } }
+        }
+        if (url.endsWith(':commit'))
+          return { status: ++commits === 1 ? 409 : 200, body: {} }
+        if (url.endsWith(':rollback')) rollbacks++
+        return { status: 200, body: {} }
+      },
+    },
+  })
+  await store.run(async (tx) => {
+    tx.set('test/a', { count: 1 })
+  })
+  expect(begins[1]).toEqual({
+    options: { readWrite: { retryTransaction: 'tx1' } },
+  })
+  expect(waits).toEqual([1])
+  expect(rollbacks).toBe(0)
+})

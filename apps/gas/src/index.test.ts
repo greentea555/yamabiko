@@ -65,3 +65,16 @@ it('設定エラーでもロックを解放し、入力値をログに返さな�
   expect(await runWorker()).toEqual({ state: 'ERROR', code: 'WORKER_FAILED' })
   expect(release).toHaveBeenCalledOnce()
 })
+
+it('実送信はDRY_RUN解除とMAIL_SEND_ENABLEDの両方を要求する', () => {
+  const properties = {
+    WORKER_MODE: 'ingest',
+    DRY_RUN: 'false',
+    GCP_PROJECT_ID: 'yamabiko-test',
+    ORGANIZATION_EMAIL: 'club@example.com',
+  }
+  expect(() => readRuntimeConfig(properties)).toThrow('LIVE_SEND_NOT_ENABLED')
+  expect(
+    readRuntimeConfig({ ...properties, MAIL_SEND_ENABLED: 'true' }),
+  ).toMatchObject({ DRY_RUN: 'false', AUTO_REPLY_ENABLED: 'false' })
+})

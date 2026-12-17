@@ -81,6 +81,79 @@ test('Googleログイン・UID初回紐付け・再開依頼・権限失効', as
     await popup.locator('#display-name-input').fill('架空の管理者')
     await popup.locator('#sign-in').click()
     await expect(page.getByText('ログイン済み（ADMIN）')).toBeVisible()
+    await page
+      .getByText('自動返信テンプレート・毎月の例会日程（管理者）', {
+        exact: true,
+      })
+      .click()
+    await expect(page.getByText('設定を読み込みました。')).toBeVisible()
+    const jstNow = new Date(Date.now() + 9 * 3600000)
+    const jstTomorrow = new Date(jstNow.getTime() + 24 * 3600000)
+    await page
+      .getByLabel('適用月（JST）')
+      .fill(jstNow.toISOString().slice(0, 7))
+    await page
+      .getByLabel('例会開始日時（JST）')
+      .fill(jstTomorrow.toISOString().slice(0, 10) + 'T19:00')
+    await page
+      .getByRole('button', { name: '差し込みを確認', exact: true })
+      .click()
+    await expect(
+      page.getByText('差し込み結果（見本）', { exact: true }),
+    ).toBeVisible()
+    await page.getByLabel('文面・判定条件・例会日程を確認して承認する').check()
+    await page.getByLabel('このテンプレートの自動返信を有効にする').check()
+    await page
+      .getByRole('button', { name: 'テンプレート設定を保存', exact: true })
+      .click()
+    await expect(
+      page.getByText('設定を保存しました。実送信にはGAS側の有効化も必要です。'),
+    ).toBeVisible()
+    await page.screenshot({
+      path: 'test-results/auto-reply-settings-desktop.png',
+      fullPage: true,
+      animations: 'disabled',
+    })
+    await page.setViewportSize({ width: 390, height: 844 })
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true)
+    await page.screenshot({
+      path: 'test-results/auto-reply-settings-mobile.png',
+      fullPage: true,
+      animations: 'disabled',
+    })
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page
+      .getByLabel('判定プロンプト（固定条件への補足）')
+      .fill('個別相談があれば確認待ちにしてください。')
+    await expect(
+      page.getByLabel('文面・判定条件・例会日程を確認して承認する'),
+    ).not.toBeChecked()
+    await expect(
+      page.getByLabel('このテンプレートの自動返信を有効にする'),
+    ).not.toBeChecked()
+    await page
+      .getByRole('button', { name: 'テンプレート設定を保存', exact: true })
+      .click()
+    await expect(
+      page.getByText('設定を保存しました。実送信にはGAS側の有効化も必要です。'),
+    ).toBeVisible()
+    await env.withSecurityRulesDisabled(async (context) => {
+      const saved = await getDoc(doc(context.firestore(), 'settings/autoReply'))
+      expect(saved.data()).toMatchObject({
+        version: 2,
+        approved: false,
+        enabled: false,
+      })
+    })
+    await page
+      .getByText('自動返信テンプレート・毎月の例会日程（管理者）', {
+        exact: true,
+      })
+      .click()
     await expect(
       page.getByText('架空の問い合わせ', { exact: true }),
     ).toBeVisible()

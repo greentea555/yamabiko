@@ -2,6 +2,8 @@ import {
   DEFAULTS,
   reviewClassification,
   type Classification,
+  type AutoReplyTemplate,
+  eligibleReply,
 } from '@yamabiko/domain'
 import type { InboundService } from '@yamabiko/firestore'
 import { GeminiError, type GeminiPort } from './gemini'
@@ -18,6 +20,7 @@ export async function executeWorker(input: {
   gemini?: GeminiPort
   modelId?: string
   location?: string
+  autoReplyTemplate?: AutoReplyTemplate | null
   minConfidence?: number
 }) {
   const { gmail, inbound, sync, now } = input
@@ -165,13 +168,21 @@ export async function executeWorker(input: {
               textBody: content.textBody,
               modelId: input.modelId ?? 'gemini-3.1-flash-lite',
               location: input.location ?? 'global',
+              ...(input.autoReplyTemplate
+                ? { selectionPrompt: input.autoReplyTemplate.selectionPrompt }
+                : {}),
             })
             const review = reviewClassification(
               result.classification,
               input.minConfidence ?? DEFAULTS.minConfidence,
             )
             classification = review.classification
-            reviewReasons = review.reasons
+            reviewReasons = [...review.reasons]
+            if (
+              input.autoReplyTemplate &&
+              !eligibleReply(classification?.replyAssessment, content.textBody)
+            )
+              reviewReasons.push('AUTO_REPLY_REVIEW')
             aiUsage = result.usage
             aiAttemptState = 'COMPLETED'
           } catch (error) {
@@ -197,6 +208,7 @@ export async function executeWorker(input: {
       reviewReasons,
       aiUsage,
       aiAttemptState,
+      input.autoReplyTemplate?.version ?? null,
     )
     await sync.advance(state.version)
     completed++

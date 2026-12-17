@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { DEFAULTS } from './defaults'
+import { replyAssessmentSchema } from './auto-reply'
 
 export const categorySchema = z.enum([
   'JOIN',
@@ -30,6 +31,7 @@ export const CATEGORY_LABELS: Record<Category, string> = {
 
 export const classificationSchema = z.strictObject({
   category: categorySchema,
+  replyAssessment: replyAssessmentSchema.nullable().optional(),
   confidence: z.number().min(0).max(1),
   summary: z
     .string()

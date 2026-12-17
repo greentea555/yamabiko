@@ -14,7 +14,8 @@
 | processingDelayWarningMinutes | 30 | 合意した時間許容 |
 | reportSchedule | 毎月1日06:00 JST | 開始予定。06:30までを目標、設定可能 |
 | DRY_RUN | true | GAS側必須。未設定・不正でも送信不可。ブラウザから解除不可 |
-| autoReplyEnabled | false | 管理者が別途有効化 |
+| AUTO_REPLY_ENABLED / MAIL_SEND_ENABLED | false / false | GAS側の自動返信・実送信ゲート。別途有効化 |
+| settings/autoReply.enabled / approved | 設定作成前は無効 | 管理者が毎月の日程・本文・条件を確認して承認 |
 | autoCategories | JOIN、VISIT | QUESTIONを管理者が追加可能 |
 | minConfidence | 0.90 | 暫定。単独の送信条件にはしない |
 | senderCooldownHours | 24 | 暫定。同一送信者への自動返信間隔 |
@@ -28,7 +29,7 @@
 | aiMaxAttemptsPerJob | 1回（受信分類） | 外部呼び出し結果が不明な場合は再送せず確認待ち。文案ジョブは未実装 |
 | dailyOutboundRecipients | 80宛先 | 暫定。通知・レポート含む。Google側制限を優先 |
 | maxBodyBytes | 102400 | 暫定。UTF-8、超過は切り詰めを表示して確認待ち |
-| classificationMaxInputCodePoints / OutputTokens | 2500 / 800 | 入力はUnicode code point数、出力はVertex AIのtoken上限 |
+| classificationMaxInputCodePoints / OutputTokens | 2500 / 800（テンプレート選択時1400） | 入力はUnicode code point数、出力はVertex AIのtoken上限 |
 | draftMaxInputTokens / OutputTokens | 6000 / 1200 | 暫定。文案・校正 |
 | reportMaxInputTokens / OutputTokens | 10000 / 2000 | 暫定。月次分析 |
 | discoveryPageSize / PagesPerRun | 25候補 / 2ページ | 暫定。探索にも予算を適用 |
@@ -93,3 +94,7 @@ OAuth設定、料金・モデル利用可否、実メール試験は資料上の
 保存期限処理は本文だけでなくメモ・下書き・AIジョブ・レポート明細にも適用する。Gmail原本と配信済みレポートメールはFirestore削除とは別。重複防止の最小IDは、再同期対象である間保持する。
 
 初期バックアップは管理者による暗号化エクスポートを運用化し、保管先と鍵の責任者を決める。復元はDRY_RUN・受信PAUSED・自動返信無効で開始し、送信済み履歴とGmailを照合してから再開する。古いカウンタやoutboxをそのまま稼働させない。バックアップの実装・復元試験完了までは復旧可能と表現しない。
+
+## 例会案内の月次更新
+
+管理画面で適用月・例会日時・文面・補足プロンプトを確認し、差し込みプレビュー後に承認する。編集後は承認と有効化が外れる。月替わり/過去日時/版変更は送信保留とし、HELDを自動再開しない。UNKNOWNは再送せず送信済みを照合する。[操作と復旧の詳細](auto-reply.md)。

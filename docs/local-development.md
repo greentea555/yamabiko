@@ -2,7 +2,7 @@
 
 ## 起動
 
-Node.js 26.15.0、pnpm 11.15.1、Emulator用のTemurin Java 21を使用する。ユーザー設定の`mise.toml`と`.node-version`、package.jsonのenginesを揃えている。既存ターミナルのPATHが古い場合は`mise exec --`を付ける。
+Node.js 26.15.1、pnpm 11.15.1、Emulator用のTemurin Java 21を使用する。ユーザー設定の`mise.toml`と`.node-version`、package.jsonのenginesを揃えている。既存ターミナルのPATHが古い場合は`mise exec --`を付ける。
 
 ```sh
 mise exec -- pnpm install --frozen-lockfile
@@ -31,7 +31,7 @@ pnpm 11の`allowBuilds`でesbuildとvue-demiのインストール時ビルドの
 
 E2Eの初回は`pnpm exec playwright install chromium`が必要。CIでは`--with-deps`も付ける。テストが専用開発サーバーを起動するため、先に手動の3000番ポートのサーバーを終了する。CIは秘密情報なしで実行し、自動デプロイをしない。
 
-Node.js 26.15.0上でlint・整形・型検査・単体73件・静的/GASビルド・PC/スマホE2E4件・認証E2E1件・Firestore Emulator29件を確認。Gemini RESTはモックで検証し、実APIは未呼び出し。NuxtからCSS sourcemapの非推奨警告と500 kB超チャンク警告が出るが、ビルドは成功する。
+Node.js 26.15.1上でlint・整形・型検査・単体73件・静的/GASビルド・PC/スマホE2E4件・認証E2E1件・Firestore Emulator29件を確認。Gemini RESTはモックで検証し、実APIは未呼び出し。NuxtからCSS sourcemapの非推奨警告と500 kB超チャンク警告が出るが、ビルドは成功する。
 
 ## 成果物
 

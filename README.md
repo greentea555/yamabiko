@@ -8,7 +8,7 @@
 
 ## ローカルで動かす
 
-Node.js 26.15.0 / pnpm 11.15.1を使用します。miseを使う場合：
+Node.js 26.15.1 / pnpm 11.15.1を使用します。miseを使う場合：
 
 ```sh
 mise exec -- pnpm install --frozen-lockfile

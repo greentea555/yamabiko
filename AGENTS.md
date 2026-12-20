@@ -36,7 +36,7 @@ pnpm workspace、strict TypeScript、Vue Composition APIを用いる。domainか
 
 意味のある変更には該当要件IDの受入試験を用意する。認可はEmulator、予算・送信は同時実行と障害注入、日時はJST境界を検証する。文書変更だけの場合は参照・数値・用語の整合性を確認する。未実行の試験や未作成コマンドを成功と報告しない。
 
-実行可能なコマンドと未実装範囲は[ローカル開発手順](docs/local-development.md)を参照する。Node.jsはユーザー指定の26.15.0。古いPATHのセッションでは`mise exec --`を使う。`pnpm test:rules`でEmulatorの認可・同時予約、`pnpm test:auth-e2e`でログイン画面を検証する。Java 21もmiseで用意する。
+実行可能なコマンドと未実装範囲は[ローカル開発手順](docs/local-development.md)を参照する。Node.jsはユーザー指定の26.15.1。古いPATHのセッションでは`mise exec --`を使う。`pnpm test:rules`でEmulatorの認可・同時予約、`pnpm test:auth-e2e`でログイン画面を検証する。Java 21もmiseで用意する。
 
 ## 権限と完了報告
 

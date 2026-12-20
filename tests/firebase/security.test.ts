@@ -27,6 +27,14 @@ const store = new FirestoreRestStore({
   projectId: 'demo-yamabiko',
   emulatorOrigin: 'http://127.0.0.1:8080',
   accessToken: () => 'owner',
+  waitBeforeRetry: async (attempt) => {
+    await new Promise((resolve) =>
+      setTimeout(
+        resolve,
+        Math.min(1600, 100 * 2 ** attempt) + Math.floor(Math.random() * 100),
+      ),
+    )
+  },
   transport: {
     request: async (input) => {
       const response = await fetch(input.url, {
@@ -616,5 +624,151 @@ describe('F-06 本人専用の返信下書き', () => {
     await assertSucceeds(saveDraft('確認済み', 2, { baseVersion: 2 }))
     await seed('access/admin@example.com', { ...grant, active: false })
     await assertFails(saveDraft('権限失効', 3, { baseVersion: 2 }))
+  })
+})
+
+describe('自動返信テンプレートの管理権限と送信枠', () => {
+  const template = {
+    version: 1,
+    enabled: true,
+    approved: true,
+    body: '{{recipientName}}様\n例会は{{meetingDate}} {{meetingTime}}です。',
+    selectionPrompt: '条件を確認する',
+    meetingAt: '2026-12-24T19:00:00+09:00',
+    validMonth: '2026-12',
+  }
+  async function saveTemplate(extra = {}, withAudit = true) {
+    const db = client()
+    const batch = writeBatch(db)
+    batch.set(doc(db, 'settings/autoReply'), {
+      ...template,
+      updatedBy: 'admin',
+      updatedAt: serverTimestamp(),
+      lastAuditId: 'template-audit',
+      ...extra,
+    })
+    if (withAudit)
+      batch.set(doc(db, 'auditEvents/template-audit'), {
+        action: 'UPDATE_AUTO_REPLY_TEMPLATE',
+        actorUid: 'admin',
+        target: 'settings/autoReply',
+        beforeVersion: 0,
+        afterVersion: 1,
+        at: serverTimestamp(),
+      })
+    return batch.commit()
+  }
+  it('管理者は監査と同時に更新でき、担当者・偽監査・余計な宛先を拒否する', async () => {
+    await assertFails(saveTemplate({}, false))
+    await assertFails(saveTemplate({ to: 'attacker@example.com' }))
+    await assertFails(saveTemplate({ approved: false }))
+    await seed('access/admin@example.com', { ...grant, role: 'OPERATOR' })
+    await assertFails(saveTemplate())
+    await seed('access/admin@example.com', grant)
+    await assertSucceeds(saveTemplate())
+    await assertFails(saveTemplate())
+    await assertFails(
+      setDoc(doc(client(), 'outbox/forged'), { state: 'QUEUED' }),
+    )
+    await assertFails(
+      setDoc(doc(client(), 'dailyOutboundUsage/2026-12-13'), { recipients: 0 }),
+    )
+  })
+  async function prepareJobs() {
+    const { renderAutoReply } = await import('../../packages/domain/src')
+    await seed('settings/autoReply', template)
+    await seed('workerState/outboundBudget', { dayKey: '2026-12-13' })
+    await seed('dailyOutboundUsage/2026-12-13', { recipients: 79 })
+    for (const id of ['a', 'b']) {
+      await seed(`inquiries/thread-${id}`, {
+        version: 1,
+        needsReview: false,
+        latestMessageId: id,
+        status: 'NEW',
+      })
+      await seed(`messages/${id}`, {
+        inquiryId: `thread-${id}`,
+        textBody: '架空太郎 50歳 登山経験あり 入会希望',
+        internalDate: clock.value,
+        suppressAutoReply: false,
+        aiResult: {
+          category: 'JOIN',
+          confidence: 0.99,
+          requiresHumanReview: false,
+          replyAssessment: {
+            templateId: 'MEETING_INVITATION',
+            age: 50,
+            experience: 'SOME',
+            intent: 'JOIN',
+            recipientName: '架空太郎',
+            ageEvidence: '50歳',
+            experienceEvidence: '登山経験あり',
+            intentEvidence: '入会希望',
+            requiresHumanReview: false,
+            reason: '条件が明記',
+          },
+        },
+      })
+      await seed(`outbox/auto-${id}`, {
+        kind: 'AUTO',
+        inquiryId: `thread-${id}`,
+        replyToMessageId: id,
+        baseVersion: 1,
+        templateVersion: 1,
+        body: renderAutoReply(template, '架空太郎', clock.value),
+        state: 'QUEUED',
+      })
+    }
+  }
+  it('79宛先からの同時送信予約でも80を超えない', async () => {
+    const { AutoReplyStore } =
+      await import('../../apps/gas/src/auto-reply-store')
+    await prepareJobs()
+    const replies = new AutoReplyStore(store, () => clock.value)
+    const results = await Promise.allSettled(
+      ['a', 'b'].map((id) =>
+        replies.reserve(
+          `auto-${id}`,
+          {
+            to: `${id}@example.com`,
+            subject: '件名',
+            inReplyTo: `<${id}@example.com>`,
+            references: `<${id}@example.com>`,
+          },
+          'club@example.com',
+          false,
+        ),
+      ),
+    )
+    expect(
+      results.filter((result) => result.status === 'fulfilled'),
+    ).toHaveLength(1)
+    expect(await read('dailyOutboundUsage/2026-12-13')).toEqual({
+      recipients: 80,
+    })
+  })
+  it('同じ宛先の別問い合わせにも24時間の間隔を原子的に適用する', async () => {
+    const { AutoReplyStore } =
+      await import('../../apps/gas/src/auto-reply-store')
+    await prepareJobs()
+    await seed('dailyOutboundUsage/2026-12-13', { recipients: 0 })
+    const replies = new AutoReplyStore(store, () => clock.value)
+    const source = {
+      to: 'sender@example.com',
+      subject: '件名',
+      inReplyTo: '<original@example.com>',
+      references: '<original@example.com>',
+    }
+    const results = await Promise.allSettled(
+      ['a', 'b'].map((id) =>
+        replies.reserve(`auto-${id}`, source, 'club@example.com', false),
+      ),
+    )
+    expect(
+      results.filter((result) => result.status === 'fulfilled'),
+    ).toHaveLength(1)
+    expect(await read('dailyOutboundUsage/2026-12-13')).toEqual({
+      recipients: 1,
+    })
   })
 })

@@ -64,7 +64,7 @@ IAMアクセスはブラウザのRulesとは別の権限経路であるため、
 
 実行時にGmail profileのメールアドレスと団体設定を照合し、不一致なら送信停止。メールアドレス設定変更だけで別の送信元を使える仕様にしない。インストール型トリガーは作成者の権限で実行されるため、山の会アカウント本人が作成する。[GASトリガー](https://developers.google.com/apps-script/guides/triggers/installable)
 
-OAuth scopesとIAM rolesはPoCで最小構成を確認し固定する。Gmailはreadonly、Firestoreはdatastore、Geminiはcloud-platform、HTTP呼出しはexternal_requestを使う。GAS Script Propertiesの`GEMINI_ENABLED`は初期falseで、モデルID・locationも同じ場所で設定する。秘密鍵やrefresh tokenをフロントやGitへ保存しない。API設定やDRY_RUNなどの運用設定はGAS Script Properties、一般の業務設定はFirestoreに分離する。
+OAuth scopesとIAM rolesはPoCで最小構成を確認し固定する。Gmailはreadonlyとsend（自動返信、既定無効）、Firestoreはdatastore、Geminiはcloud-platform、HTTP呼出しはexternal_requestを使う。GAS Script Propertiesの`GEMINI_ENABLED`は初期falseで、モデルID・locationも同じ場所で設定する。秘密鍵やrefresh tokenをフロントやGitへ保存しない。API設定やDRY_RUNなどの運用設定はGAS Script Properties、一般の業務設定はFirestoreに分離する。
 
 Gmailを認可するのは山の会本人のみ。Firebaseログイン利用者全員にGmail scopeを要求しない。OAuth Testing状態のトークン有効期限、Personal mode等の適用は実プロジェクトで検証する。未検証のまま「審査不要・認証は永久」と記載しない。[OAuth制約](https://developers.google.com/identity/protocols/oauth2)
 

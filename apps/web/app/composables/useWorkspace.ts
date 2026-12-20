@@ -30,6 +30,8 @@ import {
   accessGrantSchema,
   classificationSchema,
   replyDraftSchema,
+  autoReplyTemplateSchema,
+  type AutoReplyTemplate,
   type ReplyDraftInput,
   type Classification,
 } from '@yamabiko/domain'
@@ -51,6 +53,7 @@ type Inquiry = {
   category: string
   status: string
   summary: string
+  autoReplyState: string
   needsReview: boolean
   reviewReasons: string[]
   firstReceivedAt: Date | null
@@ -116,6 +119,10 @@ export function useWorkspace() {
       logout: async () => {},
       resume: async () => {},
       selectInquiry: () => {},
+      loadAutoReplyTemplate: async () => null,
+      saveAutoReplyTemplate: async () => {
+        throw new Error('接続は無効です')
+      },
       loadDraft: async () => null,
       saveDraft: async () => {
         throw new Error('接続は無効です')
@@ -278,6 +285,10 @@ export function useWorkspace() {
                       : 'UNKNOWN',
                   status: typeof data.status === 'string' ? data.status : 'NEW',
                   summary: typeof data.summary === 'string' ? data.summary : '',
+                  autoReplyState:
+                    typeof data.autoReplyState === 'string'
+                      ? data.autoReplyState
+                      : 'NOT_REQUESTED',
                   needsReview: data.needsReview === true,
                   reviewReasons: Array.isArray(data.reviewReasons)
                     ? data.reviewReasons.filter(
@@ -361,6 +372,41 @@ export function useWorkspace() {
     } finally {
       busy.value = false
     }
+  }
+  const loadAutoReplyTemplate = async () => {
+    if (role.value !== 'ADMIN') throw new Error('NOT_ADMIN')
+    const snap = await getDoc(doc(db, 'settings', 'autoReply'))
+    return snap.exists() ? autoReplyTemplateSchema.parse(snap.data()) : null
+  }
+  const saveAutoReplyTemplate = async (value: AutoReplyTemplate) => {
+    if (role.value !== 'ADMIN' || !auth.currentUser)
+      throw new Error('NOT_ADMIN')
+    const template = autoReplyTemplateSchema.parse(value)
+    const ref = doc(db, 'settings', 'autoReply')
+    const audit = doc(collection(db, 'auditEvents'))
+    const uid = auth.currentUser.uid
+    await runTransaction(db, async (tx) => {
+      const current = await tx.get(ref)
+      const previous = current.exists()
+        ? autoReplyTemplateSchema.parse(current.data())
+        : null
+      if (template.version !== (previous?.version ?? 0) + 1)
+        throw new Error('TEMPLATE_CONFLICT')
+      tx.set(ref, {
+        ...template,
+        updatedAt: serverTimestamp(),
+        updatedBy: uid,
+        lastAuditId: audit.id,
+      })
+      tx.set(audit, {
+        action: 'UPDATE_AUTO_REPLY_TEMPLATE',
+        actorUid: uid,
+        target: 'settings/autoReply',
+        beforeVersion: template.version - 1,
+        afterVersion: template.version,
+        at: serverTimestamp(),
+      })
+    })
   }
   const loadDraft = async (id: string) => {
     const user = auth.currentUser
@@ -485,5 +531,7 @@ export function useWorkspace() {
     selectInquiry,
     loadDraft,
     saveDraft,
+    loadAutoReplyTemplate,
+    saveAutoReplyTemplate,
   }
 }

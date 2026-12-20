@@ -1,5 +1,11 @@
 import { z } from 'zod'
-import { getJstDayKey, type Classification } from '@yamabiko/domain'
+import {
+  getJstDayKey,
+  autoReplyTemplateSchema,
+  eligibleReply,
+  renderAutoReply,
+  type Classification,
+} from '@yamabiko/domain'
 import type { TransactionStore } from '@yamabiko/firestore'
 import type { HistoryPage, MailContent, MailMetadata } from './gmail'
 
@@ -199,6 +205,7 @@ export class SyncStore {
       outputTokens: number | null
     } | null = null,
     aiAttemptState: 'COMPLETED' | 'FAILED' | 'UNKNOWN' | null = null,
+    templateVersion: number | null = null,
   ) {
     return this.db.run(async (tx) => {
       const existing = await tx.get(`messages/${meta.id}`)
@@ -211,6 +218,36 @@ export class SyncStore {
           ? null
           : z.record(z.string(), z.unknown()).parse(inquiryRaw)
       if (existing) return
+      const template = autoReplyTemplateSchema.safeParse(
+        await tx.get('settings/autoReply'),
+      )
+      const assessment = eligibleReply(
+        classification?.replyAssessment,
+        content.textBody,
+      )
+      let autoBody: string | null = null
+      if (
+        ['JOIN', 'VISIT'].includes(classification?.category ?? '') &&
+        !inquiry &&
+        !excluded &&
+        !suppressAutoReply &&
+        !reviewReasons.length &&
+        assessment?.recipientName &&
+        template.success &&
+        template.data.version === templateVersion
+      ) {
+        try {
+          autoBody = renderAutoReply(
+            template.data,
+            assessment.recipientName,
+            this.now(),
+          )
+        } catch {
+          /* 日程・承認不備では送信せず確認待ち。 */
+        }
+      }
+      if (templateVersion !== null && !excluded && !autoBody)
+        reviewReasons = [...reviewReasons, 'AUTO_REPLY_HELD']
       const aiDayKey =
         aiUsage && reservation.aiDayKey
           ? z
@@ -296,6 +333,22 @@ export class SyncStore {
           ? inquiry.lastInboundAt
           : receivedAt
       const needsReview = inquiry?.needsReview === true || messageNeedsReview
+      if (autoBody && template.success)
+        tx.set(
+          `outbox/auto-${meta.id}`,
+          {
+            kind: 'AUTO',
+            inquiryId: meta.threadId,
+            replyToMessageId: meta.id,
+            baseVersion: 1,
+            templateVersion: template.data.version,
+            body: autoBody,
+            state: 'QUEUED',
+            createdAt: now,
+            attempts: 0,
+          },
+          true,
+        )
       tx.set(`inquiries/${meta.threadId}`, {
         ...inquiry,
         subject: inquiry?.subject ?? content.subject,
@@ -321,7 +374,10 @@ export class SyncStore {
           : null,
         reviewReasons: [...combinedReviewReasons],
         assigneeUid: inquiry?.assigneeUid ?? null,
-        autoReplyState: inquiry?.autoReplyState ?? 'NOT_REQUESTED',
+        autoReplyState: autoBody
+          ? 'QUEUED'
+          : (inquiry?.autoReplyState ?? 'NOT_REQUESTED'),
+        latestMessageId: meta.id,
         version:
           z
             .number()

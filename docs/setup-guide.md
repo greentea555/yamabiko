@@ -167,7 +167,7 @@ mise exec -- pnpm --filter @yamabiko/gas build
 2. `apps/gas/dist/appsscript.json`の内容で、GASの`appsscript.json`を置き換えて保存します。
 3. GASエディタ上部の関数一覧に`checkEnvironment`、`initializeStorage`、`runWorker`が出ることを確認します。
 
-manifestのscopeはGmail読み取り専用、Firestoreアクセス、外部HTTP通信、Vertex AI用`cloud-platform`です。Vertex scope追加後は団体アカウントで再認可してください。Gmail送信・変更scopeは含めていません。claspによる自動配置はこのマニュアルの必須手順にしていません。
+manifestのscopeはGmail読み取り・送信、Firestoreアクセス、外部HTTP通信、Vertex AI用`cloud-platform`です。scope追加後は団体アカウントで再認可してください。実送信は既定無効で、末尾の自動返信準備手順で別途設定します。claspによる自動配置はこのマニュアルの必須手順にしていません。
 
 ## 8. Script Propertiesを設定し、初期化する
 
@@ -298,3 +298,56 @@ HTMLしかないメールは本文を実行せず`PLAIN_TEXT_UNAVAILABLE`、大�
 新しいやり取りがある場合は履歴を読み、「最新のやり取りを確認しました」を押して保存します。別タブで下書きが更新された場合は、必要な入力を確保してから詳細を閉じ、保存済みを読み直してください。問い合わせのversionが欠損している古い手動作成データでは保存できません。通常の受信ワーカーが保存する問い合わせにはversionがあります。
 
 本番への配置と実アカウントでの確認は今回のローカル試験には含みません。
+
+## 例会案内テンプレートの自動返信を準備する
+
+この節は新しい自動返信コードを配置する場合の手順です。過去の「送信機能は未実装」という記述は手動返信画面についての段階説明で、現在の自動返信仕様は[auto-reply.md](auto-reply.md)を参照してください。ここに記載したことは本番への配置・実送信を実施したことではありません。
+
+### 1. コードと権限を更新する
+
+1. 新しいコードでWeb/GASをビルドします。Firestore Rules、Web、GASの3つを同じ版に更新します。
+2. GASのmanifestに`gmail.send`が追加されています。団体アカウントで再認可します。一般担当者にはGmailの認可を要求しません。
+3. Script Propertiesを次の値にします。
+
+| 名前 | 準備時の値 |
+|---|---|
+| `WORKER_MODE` | `ingest` |
+| `DRY_RUN` | `true` |
+| `MAIL_SEND_ENABLED` | `false` |
+| `AUTO_REPLY_ENABLED` | `false` |
+| `GEMINI_ENABLED` | Gemini接続PoCが済んでから`true` |
+
+projectId、団体アドレスなど既存の設定は維持します。`DRY_RUN=false`にするだけでは起動しないようになっています。実Gmailへの送信許可を追加したことと、実際に送信を有効にすることは別です。
+
+### 2. 既存環境の送信予算を初期化する
+
+既存環境ではGASの関数一覧から`initializeReplyStorage`を選び、団体アカウントで**一度だけ**実行します。`REPLY_BUDGET_INITIALIZED`なら完了です。`workerState/outboundBudget`と当日分の`dailyOutboundUsage`を作ります。
+
+新規に`initializeStorage`で初期化する環境には送信予算も作成されるため、この追加操作は不要です。既に存在する場合は`ALREADY_INITIALIZED`で止まり、使用数をリセットしません。既存の受信設定を消したり、`initializeStorage`を再実行したりしないでください。予算文書を削除して枠を戻す運用は禁止です。
+
+### 3. 文面と当月の日程を登録する
+
+管理者でログインし「自動返信テンプレート・毎月の例会日程」を開きます。初期例文はそのまま送信される設定ではありません。
+
+- 当月の「適用月」と未来の「例会開始日時」をJSTで入力します。
+- 会員数・創立年数などを確認し、必要な修正を行います。
+- 判定プロンプトは年齢60歳以下・登山経験あり・入会/体験/例会見学希望という固定条件に補足します。条件を緩める指定は無効です。
+- 「差し込みを確認」で氏名・日付・曜日・時刻を確認してから承認し、テンプレートの有効化にチェックして保存します。
+
+月が変わったら適用月と日程を更新し、再承認してください。古い日時のままでは自動送信されず確認待ちになります。日程のGoogleカレンダー取得は[Issue #5](https://github.com/greentea555/yamabiko/issues/5)の将来対応です。
+
+### 4. 実送信なしで確認する
+
+`DRY_RUN=true`・`MAIL_SEND_ENABLED=false`を維持し、`AUTO_REPLY_ENABLED=true`にします。通常の受信停止・30通上限も維持されます。管理下の送信元から、本人氏名・明確な年齢・登山経験・希望が記載された架空メールを**新規スレッドで**送ります。
+
+`runWorker`後に問い合わせ詳細の自動返信表示が「送信テスト完了（実送信なし）」になるか確認します。権限のある技術管理者はFirestoreの`outbox/auto-{messageId}`で確定本文・to/from・templateVersionも確認します。これは個人情報を含む文書なので、ログや公開Issueへ貼り付けないでください。
+
+DRY_RUNでも受信・Gemini APIの利用は発生します。実送信・送信宛先枠の消費はありません。既存の問い合わせや既存スレッドへの追加メールでテストしても自動返信予約は作りません。
+
+### 5. 管理下宛先での送信PoCと運用開始
+
+実送信を行うと決めた管理責任者だけが`MAIL_SEND_ENABLED=true`、`DRY_RUN=false`へ変更します。最初は管理下テスト環境で、一般の問い合わせが流入しない状態で確認します。このコードには任意のテスト宛先へ転送する仕組みを設けていないため、一般メールをテスト送信先に転送して確認しないでください。
+
+新しい問い合わせでFrom/Reply-Toが団体アドレス、元スレッドに返信が残ること、SentとDBのSENTが一致することを確認します。過去のDRY_RUN依頼は送信しません。自動返信を止めるときは`AUTO_REPLY_ENABLED=false`、すべての実送信を止めるときは`DRY_RUN=true`に戻します。
+
+「送信結果不明」は送信済みの可能性があります。最大3回、30分以上の間隔でSentを照合します。解消しない場合は管理責任者がGmail原本を確認し、証拠がない状態で再送しません。元ジョブ・pendingSendId・日次使用数を削除して再実行しないでください。手動の結果確定・再送UIは未実装です。

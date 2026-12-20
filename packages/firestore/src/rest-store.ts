@@ -86,6 +86,7 @@ export class FirestoreRestStore implements TransactionStore {
       projectId: string
       transport: HttpTransport
       accessToken: () => string
+      waitBeforeRetry?: (attempt: number) => Promise<void>
       emulatorOrigin?: string
     },
   ) {
@@ -192,14 +193,16 @@ export class FirestoreRestStore implements TransactionStore {
         await this.request('POST', ':commit', { transaction, writes })
         return result
       } catch (error) {
+        if (error instanceof RestError && error.status === 409 && attempt < 4) {
+          // ABORTEDはrollbackせず前のtransactionを渡し、競合時の優先順位を維持する。
+          retryTransaction = transaction
+          await this.options.waitBeforeRetry?.(attempt + 1)
+          continue
+        }
         try {
           await this.request('POST', ':rollback', { transaction })
         } catch {
           /* 期限切れtransactionは再利用しない。 */
-        }
-        if (error instanceof RestError && error.status === 409 && attempt < 4) {
-          retryTransaction = transaction
-          continue
         }
         throw error
       }

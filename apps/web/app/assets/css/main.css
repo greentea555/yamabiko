@@ -352,3 +352,11 @@ h3 {
     font-size: 0.68rem;
   }
 }
+.reply-label input {
+  border: 1px solid #c2cec5;
+  border-radius: 8px;
+  padding: 0.75rem;
+  background: white;
+  min-width: 0;
+  max-width: 100%;
+}

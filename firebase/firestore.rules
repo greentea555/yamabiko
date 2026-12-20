@@ -79,6 +79,39 @@ service cloud.firestore {
       allow create, update: if validDraft(id, request.resource.data) && draftAudit(id, request.resource.data);
       allow list, delete: if false;
     }
+    function validTemplate(after) {
+      let p = /databases/$(database)/documents/settings/autoReply;
+      let beforeVersion = exists(p) ? get(p).data.version : 0;
+      return admin()
+        && after.keys().hasOnly(['version', 'enabled', 'approved', 'body', 'selectionPrompt', 'meetingAt', 'validMonth', 'updatedAt', 'updatedBy', 'lastAuditId'])
+        && after.version is int && after.version == beforeVersion + 1
+        && after.enabled is bool && after.approved is bool
+        && (!after.enabled || after.approved)
+        && after.body is string && after.body.size() > 0 && after.body.size() <= 10000
+        && after.selectionPrompt is string && after.selectionPrompt.size() > 0 && after.selectionPrompt.size() <= 4000
+        && after.meetingAt is string && after.meetingAt.size() <= 40
+        && after.validMonth is string && after.validMonth.matches('^[0-9]{4}-[0-9]{2}$')
+        && after.updatedAt == request.time && after.updatedBy == request.auth.uid
+        && after.lastAuditId is string && after.lastAuditId.size() > 0;
+    }
+    function templateAudit(after) {
+      let p = /databases/$(database)/documents/auditEvents/$(after.lastAuditId);
+      let event = getAfter(p).data;
+      return !exists(p)
+        && event.keys().hasOnly(['action', 'actorUid', 'target', 'beforeVersion', 'afterVersion', 'at'])
+        && event.action == 'UPDATE_AUTO_REPLY_TEMPLATE' && event.actorUid == request.auth.uid
+        && event.target == 'settings/autoReply' && event.beforeVersion == after.version - 1
+        && event.afterVersion == after.version && event.at == request.time;
+    }
+    function validTemplateAudit(id) {
+      let after = getAfter(/databases/$(database)/documents/settings/autoReply).data;
+      return after.lastAuditId == id && validTemplate(after) && templateAudit(after);
+    }
+    match /settings/autoReply {
+      allow read: if admin();
+      allow create, update: if validTemplate(request.resource.data) && templateAudit(request.resource.data);
+      allow delete: if false;
+    }
     match /access/{email} {
       // 利用不可の理由表示と初回UID紐付けのため、本人文書だけは失効後も取得可。
       allow get: if googleUser() && (request.auth.token.email == email || admin());
@@ -90,7 +123,7 @@ service cloud.firestore {
     }
     match /auditEvents/{id} {
       allow read: if admin();
-      allow create: if (editor() && request.resource.data.action == 'SAVE_DRAFT' && validDraftAudit(id)) || (googleUser()
+      allow create: if (admin() && request.resource.data.action == 'UPDATE_AUTO_REPLY_TEMPLATE' && validTemplateAudit(id)) || (editor() && request.resource.data.action == 'SAVE_DRAFT' && validDraftAudit(id)) || (googleUser()
         && exists(grantPath()) && existsAfter(grantPath())
         && validBinding(request.auth.token.email, get(grantPath()).data, getAfter(grantPath()).data)
         && getAfter(grantPath()).data.lastAuditId == id

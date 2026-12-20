@@ -18,6 +18,8 @@ const {
   selectInquiry,
   loadDraft,
   saveDraft,
+  loadAutoReplyTemplate,
+  saveAutoReplyTemplate,
 } = useWorkspace()
 const keyword = ref('')
 const category = ref('ALL')
@@ -63,9 +65,33 @@ function closeDetail() {
   }
   selectInquiry(null)
 }
+const replyStateLabels: Record<string, string> = {
+  NOT_REQUESTED: '未予約',
+  QUEUED: '送信待ち',
+  HELD: '確認待ち（送信保留）',
+  SENDING: '送信処理中',
+  UNKNOWN: '送信結果不明（再送禁止・送信済み照合待ち）',
+  DRY_RUN: '送信テスト完了（実送信なし）',
+  SENT: '送信済み',
+}
 const reason = ref('')
 const resumeMode = ref<'BACKLOG' | 'SKIP'>('BACKLOG')
 const reviewReasonLabels: Record<string, string> = {
+  THREAD_CHANGED: '新しいやり取りがあるため、原本を確認してください',
+  UNSAFE_RECIPIENT: '返信先の一致を確認できません',
+  SENDER_AUTH_UNVERIFIED: '送信者の認証を確認できません',
+  AUTOMATED_SENDER: '自動通知・配信リストの可能性があります',
+  SENDER_COOLDOWN: '同じ送信者への案内から24時間以内です',
+  INBOUND_PAUSED: '受信停止中のため自動返信も保留しています',
+  OUTBOUND_LIMIT: '本日の送信上限に達しました',
+  TEMPLATE_CHANGED: 'テンプレートが更新されたため確認が必要です',
+  MEETING_EXPIRED: '例会日時または適用月の更新が必要です',
+  TEMPLATE_NOT_APPROVED: 'テンプレートが未承認または無効です',
+  AUTO_REPLY_DISABLED: '自動返信が無効です',
+  AUTO_REPLY_CHECK_FAILED:
+    '送信前確認に失敗しました。管理者が設定・原本を確認してください',
+  AUTO_REPLY_REVIEW: '年齢・登山経験・希望内容・氏名の確認が必要です',
+  AUTO_REPLY_HELD: '自動返信の条件・テンプレート・例会日程を確認してください',
   AI_DISABLED: 'AI分類が無効です',
   AI_ERROR: 'AI処理に失敗しました',
   AI_BUDGET_EXHAUSTED: 'AI利用上限に達しました',
@@ -117,6 +143,11 @@ const formatDate = (date: Date | null) =>
     </section>
     <p v-if="error" role="alert" class="review-notice">{{ error }}</p>
     <template v-if="role">
+      <AutoReplySettings
+        v-if="role === 'ADMIN'"
+        :load="loadAutoReplyTemplate"
+        :save="saveAutoReplyTemplate"
+      />
       <section class="metrics" aria-label="受付状況">
         <article class="metric">
           <span>表示対象</span
@@ -274,6 +305,20 @@ const formatDate = (date: Date | null) =>
       >
         <template #body>
           <div v-if="selected" class="detail-content">
+            <p class="review-notice">
+              自動返信：{{
+                replyStateLabels[selected.autoReplyState] ??
+                selected.autoReplyState
+              }}
+            </p>
+            <ul
+              v-if="selected.needsReview && selected.reviewReasons.length"
+              class="review-notice"
+            >
+              <li v-for="item in selected.reviewReasons" :key="item">
+                {{ reviewReasonLabels[item] ?? item }}
+              </li>
+            </ul>
             <h3 class="text-lg font-bold">メールのやり取り</h3>
             <ol v-if="messages.length" class="space-y-4">
               <li

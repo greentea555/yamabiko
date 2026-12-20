@@ -115,3 +115,49 @@ describe('Vertex Gemini classification adapter', () => {
     ).rejects.toBeInstanceOf(GeminiError)
   })
 })
+
+it('テンプレート選択では固定条件と補足プロンプトを分離し、根拠を構造化する', async () => {
+  const replyAssessment = {
+    templateId: 'MEETING_INVITATION',
+    age: 50,
+    experience: 'SOME',
+    intent: 'JOIN',
+    recipientName: '架空太郎',
+    ageEvidence: '50歳',
+    experienceEvidence: '登山経験あり',
+    intentEvidence: '入会希望',
+    requiresHumanReview: false,
+    reason: '明記',
+  }
+  const { transport, request } = createTransport({
+    status: 200,
+    body: {
+      candidates: [
+        {
+          finishReason: 'STOP',
+          content: {
+            parts: [
+              { text: JSON.stringify({ ...classification, replyAssessment }) },
+            ],
+          },
+        },
+      ],
+    },
+  })
+  const gemini = new VertexGemini('club-project', transport, () => 'token')
+  const result = await gemini.classify({
+    subject: '希望',
+    textBody: '架空太郎 50歳 登山経験あり 入会希望',
+    modelId: 'gemini-3.1-flash-lite',
+    location: 'global',
+    selectionPrompt: '個別相談は確認待ち',
+  })
+  expect(result.classification.replyAssessment).toEqual(replyAssessment)
+  const body = JSON.parse(request.mock.calls[0]?.[0].body ?? '{}')
+  expect(body.generationConfig.responseSchema.required).toContain(
+    'replyAssessment',
+  )
+  expect(body.systemInstruction.parts[0].text).toContain('60歳以下')
+  expect(body.systemInstruction.parts[0].text).toContain('個別相談は確認待ち')
+  expect(body.tools).toBeUndefined()
+})
